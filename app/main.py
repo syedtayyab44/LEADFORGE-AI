@@ -172,16 +172,6 @@ input:focus,select:focus{border-color:#9b7af8;box-shadow:0 0 0 3px #8b5cf622}inp
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 const category=document.querySelector("#category"),customWrap=document.querySelector("#customWrap");
 category.addEventListener("change",()=>{customWrap.style.display=category.value==="Custom"?"flex":"none"});
-async function status(){try{let r=await fetch("/api/config/status"),d=await r.json();
-document.querySelector("#searchProvider").textContent=(d.search_provider||"none").toUpperCase()+" search";
-document.querySelector("#aiProvider").textContent=(d.ai_provider||"none").toUpperCase()+" model";
-function badge(id,ok){let el=document.querySelector(id);el.textContent=ok?"Connected":"Not configured";el.className="tag "+(ok?"ok":"missing")}
-badge("#searchStatus",d.search_configured);badge("#aiStatus",d.ai_configured);badge("#emailStatus",d.email_configured);
-let missing=[];if(!d.search_configured)missing.push("Add TAVILY_API_KEY (or SERPAPI_API_KEY and set SEARCH_PROVIDER=serpapi).");
-if(!d.ai_configured)missing.push("AI is optional. Add an OpenAI, Anthropic or Gemini key to enable AI enrichment.");
-if(!d.email_configured)missing.push("Add SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM and REPORT_RECIPIENT to enable email reports.");
-document.querySelector("#apiHint").textContent=missing.length?missing.join(" "):"All configured integrations are connected. You can start searching. ";
-}catch(e){document.querySelector("#apiHint").textContent="Could not read API configuration status."}}
 async function load(){try{let r=await fetch("/api/leads"),d=await r.json();document.querySelector("#total").textContent=d.length;
 document.querySelector("#verified").textContent=d.filter(x=>x.status==="verified_contact").length;
 document.querySelector("#unverified").textContent=d.filter(x=>x.status!=="verified_contact").length;
