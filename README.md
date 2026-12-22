@@ -9,6 +9,7 @@ LEADFORGE uses DuckDuckGo's public HTML search endpoint by default. No Tavily, S
 - Search public web results without paid search API keys.
 - Crawl each discovered official website and up to three same-domain contact/about pages, respecting the site's robots.txt rules.
 - Extract only publicly published role-based email addresses and phone numbers; never guess contact details.
+- Keep directory/social-only businesses as unverified prospects when they have no official website, with the listing retained as source evidence.
 - Check website reachability, email syntax and domain MX separately.
 - Deduplicate by business domain and preserve source/evidence.
 - SQLite locally; PostgreSQL supported through DATABASE_URL.
