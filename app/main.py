@@ -74,12 +74,21 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
              "category":x.category,"location":x.location,"source_url":x.source_url,"evidence":x.evidence,
              "status":x.status,"website_ok":x.website_ok,"email_syntax_ok":x.email_syntax_ok,
              "mx_ok":x.mx_ok,"confidence":x.confidence} for x in saved]
+    emailed = False
+    email_setup_required = False
     if req.send_email and rows:
-        try:
-            send_lead_report(rows)
-        except Exception as e:
-            raise HTTPException(500, f"Leads saved but email delivery failed: {e}")
-    return {"query":query,"found":len(results),"saved":len(rows),"emailed":bool(req.send_email and rows),"leads":rows}
+        s = get_settings()
+        email_ready = all([s.smtp_host, s.smtp_username, s.smtp_password, s.smtp_from, s.report_recipient])
+        if email_ready:
+            try:
+                send_lead_report(rows)
+                emailed = True
+            except Exception as e:
+                raise HTTPException(500, f"Leads saved but email delivery failed: {e}")
+        else:
+            email_setup_required = True
+    return {"query":query,"found":len(results),"saved":len(rows),"emailed":emailed,
+            "email_setup_required":email_setup_required,"leads":rows}
 
 @app.get("/api/leads")
 def list_leads(status: str | None = None, category: str | None = None,
@@ -165,9 +174,9 @@ async function load(){
 document.querySelector("#search").onsubmit=async function(e){
  e.preventDefault();let f=new FormData(e.target),m=document.querySelector("#msg");m.textContent="Searching public sources and verifying evidence…";
  try{let r=await fetch("/api/leads/run",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({category:f.get("category"),location:f.get("location"),limit:+f.get("limit")})});
+ body:JSON.stringify({category:f.get("category"),location:f.get("location"),limit:+f.get("limit"),send_email:true})});
  let d=await r.json();if(!r.ok)throw Error(d.detail||"Search failed");
- m.textContent="Found "+d.found+" results; saved "+d.saved+" new leads. Review every source before outreach.";load()
+ m.textContent="Found "+d.found+" results; saved "+d.saved+" new leads. "+(d.emailed?"CSV emailed.":(d.email_setup_required?"Add SMTP settings in .env to enable automatic email.":"No new rows to email."))+" Review every source before outreach.";load()
  }catch(err){m.textContent=err.message}
 };
 document.querySelector("#email").onclick=async function(){
