@@ -1,4 +1,5 @@
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
+from xml.etree import ElementTree
 
 import httpx
 from bs4 import BeautifulSoup
@@ -41,6 +42,7 @@ def parse_search_results(html: str, limit: int = 20) -> list[dict]:
     soup = BeautifulSoup(html or "", "html.parser")
     results: list[dict] = []
     seen: set[str] = set()
+    cap = max(1, min(int(limit), 100))
     for item in soup.select(".result"):
         link = item.select_one(".result__a")
         if not link:
@@ -48,33 +50,33 @@ def parse_search_results(html: str, limit: int = 20) -> list[dict]:
         snippet_node = item.select_one(".result__snippet")
         _unique_append(results, seen, link.get_text(" ", strip=True), link.get("href", ""),
                        snippet_node.get_text(" ", strip=True) if snippet_node else "",
-                       DDG_HTML_URL, max(1, min(int(limit), 100)))
-        if len(results) >= max(1, min(int(limit), 100)):
+                       DDG_HTML_URL, cap)
+        if len(results) >= cap:
             break
     return results
 
 
 def parse_bing_rss_results(xml: str, limit: int = 20) -> list[dict]:
-    """Parse Bing's public RSS search response as a no-key fallback."""
-    soup = BeautifulSoup(xml or "", "html.parser")
+    """Parse Bing's public RSS search response with Python's standard library."""
+    try:
+        root = ElementTree.fromstring(xml or "<rss/>")
+    except ElementTree.ParseError:
+        return []
     results: list[dict] = []
     seen: set[str] = set()
-    for item in soup.find_all("item"):
-        title = item.title.get_text(" ", strip=True) if item.title else ""
-        href = item.link.get_text(" ", strip=True) if item.link else ""
-        snippet = item.description.get_text(" ", strip=True) if item.description else ""
-        _unique_append(results, seen, title, href, snippet, BING_RSS_URL, max(1, min(int(limit), 100)))
-        if len(results) >= max(1, min(int(limit), 100)):
+    cap = max(1, min(int(limit), 100))
+    for item in root.findall(".//item"):
+        title = item.findtext("title", default="")
+        href = item.findtext("link", default="")
+        snippet = item.findtext("description", default="")
+        _unique_append(results, seen, title, href, snippet, BING_RSS_URL, cap)
+        if len(results) >= cap:
             break
     return results
 
 
 async def search_web(query: str, limit: int = 20) -> list[dict]:
-    """Best-effort public search with DuckDuckGo and Bing RSS; no API key required.
-
-    Public endpoints can throttle automated requests. If both fail, callers should
-    surface a retryable error rather than claiming that no matching businesses exist.
-    """
+    """Best-effort public search with DuckDuckGo and Bing RSS; no API key required."""
     timeout = httpx.Timeout(20.0, connect=8.0)
     headers = {
         "User-Agent": USER_AGENT,
