@@ -14,7 +14,7 @@ from .contact import discover_public_contacts
 from .enrich import ai_categorize
 from .emailer import send_lead_report
 
-app = FastAPI(title="LEADFORGE AI", version="1.0.0", description="Evidence-first business lead discovery and verification")
+app = FastAPI(title="LEADFORGE AI", version="1.0.0", description="No-key public web lead discovery and evidence-first verification")
 
 @app.on_event("startup")
 def startup():
@@ -151,7 +151,7 @@ input:focus,select:focus{border-color:#9b7af8;box-shadow:0 0 0 3px #8b5cf622}inp
 @media(max-width:900px){.grid{grid-template-columns:1fr}.shell{padding:16px}}
 @media(max-width:560px){.fields{grid-template-columns:1fr}.field.full{grid-column:auto}.top{align-items:flex-start}.topright{flex-direction:column;align-items:flex-end}.stats{gap:8px}.stat{padding:12px}.stat b{font-size:21px}.panel{padding:16px}}
 </style></head><body><main class="shell">
-<header class="top"><div class="brand"><div class="logo">◈</div><div><h1>LEADFORGE AI</h1><div class="sub">Business discovery · enrichment · evidence verification</div></div></div>
+<header class="top"><div class="brand"><div class="logo">◈</div><div><h1>LEADFORGE AI</h1><div class="sub">Business discovery · public contacts · evidence verification</div></div></div>
 <div class="topright"><span class="status">● SYSTEM ONLINE</span><a class="btn secondary" href="/api/leads/export.csv">Export CSV ↓</a></div></header>
 <div class="grid"><section class="panel"><div class="section-title"><span class="num">01</span><h2>Build your lead search</h2></div>
 <p class="hint">Choose an industry, target country and city. LEADFORGE searches public business sources and checks each business website and published contact details.</p>
