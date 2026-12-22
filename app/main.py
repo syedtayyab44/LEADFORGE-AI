@@ -36,7 +36,7 @@ def config_status():
 
 @app.post("/api/leads/run")
 async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
-    query = f"{req.category} businesses companies {req.location} official website contact email"
+    query = f"{req.category} businesses companies {req.full_location} {req.keywords} official website contact email"
     try:
         results = await search_web(query, req.limit)
     except SearchConfigurationError as e:
@@ -69,7 +69,7 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
         confidence = round(0.2 + 0.3*website_ok + (0.25*syntax_ok + 0.25*mx_ok if email else 0), 2)
         evidence = (snippet + "\nOfficial-site contact evidence:\n" + contacts["evidence"])[:5000]
         lead = Lead(company=title, domain=domain, website=website, email=email, phone=contacts["phone"], category=category,
-                    location=req.location, source_url=source, evidence=evidence, status=status,
+                    location=req.full_location, source_url=source, evidence=evidence, status=status,
                     website_ok=website_ok, email_syntax_ok=syntax_ok, mx_ok=mx_ok, confidence=confidence)
         db.add(lead)
         saved.append(lead)
