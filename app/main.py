@@ -8,8 +8,8 @@ from .db import init_db, get_db
 from .models import Lead
 from .schemas import LeadRunRequest
 from .config import get_settings
-from .search import search_web, SearchConfigurationError
-from .verify import extract_email, check_website, check_email, verification_status
+from .search import search_web
+from .verify import check_website, check_email, verification_status
 from .contact import discover_public_contacts
 from .enrich import ai_categorize
 from .emailer import send_lead_report
@@ -23,16 +23,6 @@ def startup():
 @app.get("/api/health")
 def health():
     return {"ok": True, "service": "LEADFORGE AI"}
-
-@app.get("/api/config/status")
-def config_status():
-    s = get_settings()
-    search_key = s.tavily_api_key if s.search_provider == "tavily" else s.serpapi_api_key
-    ai_key = {"openai":s.openai_api_key,"anthropic":s.anthropic_api_key,"gemini":s.gemini_api_key}.get(s.ai_provider, "")
-    return {"search_provider":s.search_provider,"search_configured":bool(search_key),
-            "ai_provider":s.ai_provider,"ai_configured":bool(ai_key),
-            "email_configured":all([s.smtp_host,s.smtp_username,s.smtp_password,s.smtp_from,s.report_recipient]),
-            "email_recipient":s.report_recipient or None}
 
 @app.post("/api/leads/run")
 async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
@@ -173,7 +163,7 @@ input:focus,select:focus{border-color:#9b7af8;box-shadow:0 0 0 3px #8b5cf622}inp
 <div class="field"><label>STATE / PROVINCE / REGION</label><input name="region" placeholder="e.g. Punjab"></div>
 <div class="field"><label>MAXIMUM RESULTS</label><select name="limit"><option>10</option><option selected>20</option><option>30</option><option>50</option><option>100</option></select></div>
 <div class="field full"><label>EXTRA KEYWORDS (OPTIONAL)</label><input name="keywords" placeholder="e.g. B2B, Shopify, exporter, 10+ employees"></div>
-</div><div class="actions"><button class="btn" id="findBtn">⌕ &nbsp; Find & verify leads</button><label class="check"><input type="checkbox" name="send_email" checked> Email report after search (when SMTP is configured)</label></div><p id="msg">Ready. No API key required — start discovering public business leads.</p></form></section>
+</div><div class="actions"><button class="btn" id="findBtn">⌕ &nbsp; Find & verify leads</button><label class="check"><input type="checkbox" name="send_email" checked> Email report after search (optional)</label></div><p id="msg">Ready. No API key required — start discovering public business leads.</p></form></section>
 <aside class="panel"><div class="section-title"><span class="num">02</span><h2>Ready to discover</h2></div><p class="hint">No API key setup. Search runs through built-in public web search. Choose a category and location, then start finding businesses.</p><div class="notice">Public web search is enabled by default. Website checks and public contact-page discovery run automatically. AI enrichment and email delivery are optional and are not required to find leads.</div><div class="integration"><div><strong>Web discovery</strong><small>Built-in public search</small></div><span class="tag ok">Ready</span></div><div class="integration"><div><strong>Website & contact checks</strong><small>Public pages, email syntax and domain MX</small></div><span class="tag ok">Automatic</span></div></aside></div>
 <section class="stats"><div class="stat"><span>Total leads</span><b id="total">0</b></div><div class="stat"><span>Evidence verified</span><b id="verified">0</b></div><div class="stat"><span>Need review</span><b id="unverified">0</b></div></section>
 <section class="panel tablepanel"><div class="tablehead"><div><h2>Lead database</h2><div class="sub">Saved businesses with source evidence and verification checks</div></div><button class="btn secondary" id="email">✉ Email report</button></div>
@@ -204,5 +194,5 @@ try{let r=await fetch("/api/leads/run",{method:"POST",headers:{"Content-Type":"a
 let d=await r.json();if(!r.ok)throw Error(d.detail||"Search failed");m.textContent="Search complete: "+d.found+" results found, "+d.saved+" new leads saved. "+(d.emailed?"Report emailed.":d.email_setup_required?"Configure SMTP to enable report emails.":"");await load()
 }catch(err){m.textContent=err.message}finally{btn.disabled=false;btn.textContent="⌕  Find & verify leads"}};
 document.querySelector("#email").onclick=async function(){let m=document.querySelector("#msg");m.textContent="Sending report…";try{let r=await fetch("/api/reports/email",{method:"POST"}),d=await r.json();m.textContent=r.ok?"Report sent: "+d.count+" leads.":(d.detail||"Email failed")}catch(e){m.textContent="Email request failed."}};
-document.querySelector("#refreshStatus").onclick=status;load();
+load();
 </script></body></html>""")
