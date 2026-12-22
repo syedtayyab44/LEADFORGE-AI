@@ -9,7 +9,7 @@ from .models import Lead
 from .schemas import LeadRunRequest
 from .config import get_settings
 from .search import search_web
-from .verify import check_website, check_email, verification_status
+from .verify import extract_email, check_website, check_email, verification_status
 from .contact import discover_public_contacts
 from .enrich import ai_categorize
 from .emailer import send_lead_report
@@ -41,24 +41,26 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
             continue
         domain = parsed.netloc.lower().removeprefix("www.")
         directory_hosts = ("google.com", "yelp.com", "facebook.com", "instagram.com", "linkedin.com", "yellowpages.com", "mapquest.com", "tripadvisor.com", "clutch.co", "glassdoor.com", "indeed.com", "crunchbase.com")
-        if any(domain == host or domain.endswith("." + host) for host in directory_hosts):
-            continue
+        is_directory = any(domain == host or domain.endswith("." + host) for host in directory_hosts)
         title = (item.get("title") or domain).strip()[:240]
         snippet = item.get("content", "")
-        website = f"{parsed.scheme}://{parsed.netloc}"
-        if db.query(Lead).filter(Lead.source_url == source).first():
+        # Keep directory/social pages as prospect evidence, not as official websites.
+        business_domain = None if is_directory else domain
+        website = None if is_directory else f"{parsed.scheme}://{parsed.netloc}"
+        duplicate_query = db.query(Lead)
+        duplicate = duplicate_query.filter(Lead.domain == business_domain).first() if business_domain else duplicate_query.filter(Lead.source_url == source).first()
+        if duplicate:
             continue
-        website_ok = await check_website(website)
-        contacts = await discover_public_contacts(website) if website_ok else {"email": None, "phone": None, "evidence": "", "pages_checked": []}
-        # Prefer a role-based address published on the company's own website.
-        # Only an address published on the same business website can qualify for verified_contact.
-        email = contacts["email"]
+        website_ok = await check_website(website) if website else False
+        contacts = await discover_public_contacts(website) if website_ok and website else {"email": None, "phone": None, "evidence": "", "pages_checked": []}
+        # Official-site contacts take priority. Listing snippets are public evidence only.
+        email = contacts["email"] or extract_email(snippet)
         syntax_ok, mx_ok = check_email(email)
         status = verification_status(bool(contacts["email"]), website_ok, syntax_ok, mx_ok)
         category = await ai_categorize(title, snippet, req.category)
         confidence = round(0.2 + 0.3*website_ok + (0.25*syntax_ok + 0.25*mx_ok if email else 0), 2)
         evidence = (snippet + "\nOfficial-site contact evidence:\n" + contacts["evidence"])[:5000]
-        lead = Lead(company=title, domain=domain, website=website, email=email, phone=contacts["phone"], category=category,
+        lead = Lead(company=title, domain=business_domain, website=website, email=email, phone=contacts["phone"], category=category,
                     location=req.full_location, source_url=source, evidence=evidence, status=status,
                     website_ok=website_ok, email_syntax_ok=syntax_ok, mx_ok=mx_ok, confidence=confidence)
         db.add(lead)
