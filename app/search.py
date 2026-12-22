@@ -56,7 +56,7 @@ def parse_search_results(html: str, limit: int = 20) -> list[dict]:
 
 def parse_bing_rss_results(xml: str, limit: int = 20) -> list[dict]:
     """Parse Bing's public RSS search response as a no-key fallback."""
-    soup = BeautifulSoup(xml or "", "xml")
+    soup = BeautifulSoup(xml or "", "html.parser")
     results: list[dict] = []
     seen: set[str] = set()
     for item in soup.find_all("item"):
