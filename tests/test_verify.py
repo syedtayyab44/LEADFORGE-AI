@@ -36,3 +36,21 @@ def test_parse_duckduckgo_redirect_and_deduplicate_domain():
 def test_parse_search_results_rejects_non_http_links():
     html = '<div class="result"><a class="result__a" href="javascript:alert(1)">Bad</a></div>'
     assert parse_search_results(html, limit=5) == []
+
+
+from app.search import parse_bing_rss_results
+
+
+def test_parse_bing_rss_results_and_deduplicate():
+    xml = """
+    <rss><channel>
+      <item><title>Local shop</title><link>https://shop.example.pk/</link><description>Independent shop in Lahore.</description></item>
+      <item><title>Duplicate</title><link>https://www.shop.example.pk/contact</link><description>Duplicate host.</description></item>
+      <item><title>Another shop</title><link>https://another.example.pk/</link><description>Another business.</description></item>
+    </channel></rss>
+    """
+    rows = parse_bing_rss_results(xml, limit=10)
+    assert len(rows) == 2
+    assert rows[0]["title"] == "Local shop"
+    assert rows[0]["content"] == "Independent shop in Lahore."
+    assert rows[1]["url"] == "https://another.example.pk/"
