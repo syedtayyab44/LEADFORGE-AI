@@ -95,7 +95,7 @@ def list_leads(status: str | None = None, category: str | None = None,
     if category:
         q = q.filter(Lead.category.ilike(f"%{category}%"))
     return [{"id":x.id,"company":x.company,"domain":x.domain,"website":x.website,"email":x.email,
-             "category":x.category,"location":x.location,"source_url":x.source_url,"status":x.status,
+             "phone":x.phone,"category":x.category,"location":x.location,"source_url":x.source_url,"status":x.status,
              "website_ok":x.website_ok,"email_syntax_ok":x.email_syntax_ok,"mx_ok":x.mx_ok,
              "confidence":x.confidence,"created_at":x.created_at.isoformat()} for x in q.order_by(desc(Lead.created_at)).limit(limit)]
 
@@ -169,7 +169,7 @@ input:focus,select:focus{border-color:#9b7af8;box-shadow:0 0 0 3px #8b5cf622}inp
 <aside class="panel"><div class="section-title"><span class="num">02</span><h2>Ready to discover</h2></div><p class="hint">No API key setup. Search runs through built-in public web search. Choose a category and location, then start finding businesses.</p><div class="notice">Public web search is enabled by default. Website checks and public contact-page discovery run automatically. AI enrichment and email delivery are optional and are not required to find leads.</div><div class="integration"><div><strong>Web discovery</strong><small>Built-in public search</small></div><span class="tag ok">Ready</span></div><div class="integration"><div><strong>Website & contact checks</strong><small>Public pages, email syntax and domain MX</small></div><span class="tag ok">Automatic</span></div></aside></div>
 <section class="stats"><div class="stat"><span>Total leads</span><b id="total">0</b></div><div class="stat"><span>Evidence verified</span><b id="verified">0</b></div><div class="stat"><span>Need review</span><b id="unverified">0</b></div></section>
 <section class="panel tablepanel"><div class="tablehead"><div><h2>Lead database</h2><div class="sub">Saved businesses with source evidence and verification checks</div></div><button class="btn secondary" id="email">✉ Email report</button></div>
-<div class="tablewrap"><table><thead><tr><th>BUSINESS</th><th>CATEGORY</th><th>LOCATION</th><th>WEBSITE</th><th>PUBLIC EMAIL</th><th>VERIFICATION</th><th>CONFIDENCE</th><th>SOURCE</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<div class="tablewrap"><table><thead><tr><th>BUSINESS</th><th>CATEGORY</th><th>LOCATION</th><th>WEBSITE</th><th>PUBLIC EMAIL</th><th>PUBLIC PHONE</th><th>VERIFICATION</th><th>CONFIDENCE</th><th>SOURCE</th></tr></thead><tbody id="rows"></tbody></table></div></section>
 </main><script>
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 const category=document.querySelector("#category"),customWrap=document.querySelector("#customWrap");
@@ -177,7 +177,7 @@ category.addEventListener("change",()=>{customWrap.style.display=category.value=
 async function load(){try{let r=await fetch("/api/leads"),d=await r.json();document.querySelector("#total").textContent=d.length;
 document.querySelector("#verified").textContent=d.filter(x=>x.status==="verified_contact").length;
 document.querySelector("#unverified").textContent=d.filter(x=>x.status!=="verified_contact").length;
-document.querySelector("#rows").innerHTML=d.map(x=>"<tr><td><b>"+esc(x.company)+"</b><br><small class='muted'>"+esc(x.domain||"")+"</small></td><td>"+esc(x.category)+"</td><td>"+esc(x.location)+"</td><td>"+(x.website?"<a target='_blank' rel='noopener' href='"+esc(x.website)+"'>Open ↗</a>":"—")+"</td><td>"+esc(x.email||"—")+"</td><td><span class='pill'>"+esc(x.status)+"</span><br><small class='muted'>Site "+(x.website_ok?"✓":"×")+" · Syntax "+(x.email_syntax_ok?"✓":"×")+" · MX "+(x.mx_ok?"✓":"×")+"</small></td><td>"+Math.round(x.confidence*100)+"%</td><td><a target='_blank' rel='noopener' href='"+esc(x.source_url)+"'>Evidence ↗</a></td></tr>").join("")||"<tr><td colspan='8' class='muted'>No leads yet. Choose a category and location above to begin.</td></tr>";
+document.querySelector("#rows").innerHTML=d.map(x=>"<tr><td><b>"+esc(x.company)+"</b><br><small class='muted'>"+esc(x.domain||"")+"</small></td><td>"+esc(x.category)+"</td><td>"+esc(x.location)+"</td><td>"+(x.website?"<a target='_blank' rel='noopener' href='"+esc(x.website)+"'>Open ↗</a>":"—")+"</td><td>"+esc(x.email||"—")+"</td><td>"+esc(x.phone||"—")+"</td><td><span class='pill'>"+esc(x.status)+"</span><br><small class='muted'>Site "+(x.website_ok?"✓":"×")+" · Syntax "+(x.email_syntax_ok?"✓":"×")+" · MX "+(x.mx_ok?"✓":"×")+"</small></td><td>"+Math.round(x.confidence*100)+"%</td><td><a target='_blank' rel='noopener' href='"+esc(x.source_url)+"'>Evidence ↗</a></td></tr>").join("")||"<tr><td colspan='9' class='muted'>No leads yet. Choose a category and location above to begin.</td></tr>";
 }catch(e){document.querySelector("#rows").innerHTML="<tr><td colspan='8'>Could not load leads.</td></tr>"}}
 document.querySelector("#search").onsubmit=async function(e){e.preventDefault();let f=new FormData(e.target),m=document.querySelector("#msg"),btn=document.querySelector("#findBtn");
 let cat=category.value==="Custom"?document.querySelector("#customCategory").value.trim():category.value;if(!cat){m.textContent="Enter a custom business category.";return}
