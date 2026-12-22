@@ -50,6 +50,9 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             continue
         domain = parsed.netloc.lower().removeprefix("www.")
+        directory_hosts = ("google.com", "yelp.com", "facebook.com", "instagram.com", "linkedin.com", "yellowpages.com", "mapquest.com", "tripadvisor.com", "clutch.co", "glassdoor.com", "indeed.com", "crunchbase.com")
+        if any(domain == host or domain.endswith("." + host) for host in directory_hosts):
+            continue
         title = (item.get("title") or domain).strip()[:240]
         snippet = item.get("content", "")
         website = f"{parsed.scheme}://{parsed.netloc}"
@@ -58,9 +61,10 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
         website_ok = await check_website(website)
         contacts = await discover_public_contacts(website) if website_ok else {"email": None, "phone": None, "evidence": "", "pages_checked": []}
         # Prefer a role-based address published on the company's own website.
-        email = contacts["email"] or extract_email(snippet)
+        # Only an address published on the same business website can qualify for verified_contact.
+        email = contacts["email"]
         syntax_ok, mx_ok = check_email(email)
-        status = verification_status(bool(email), website_ok, syntax_ok, mx_ok)
+        status = verification_status(bool(contacts["email"]), website_ok, syntax_ok, mx_ok)
         category = await ai_categorize(title, snippet, req.category)
         confidence = round(0.2 + 0.3*website_ok + (0.25*syntax_ok + 0.25*mx_ok if email else 0), 2)
         evidence = (snippet + "\nOfficial-site contact evidence:\n" + contacts["evidence"])[:5000]
