@@ -10,6 +10,7 @@ from .schemas import LeadRunRequest
 from .config import get_settings
 from .search import search_web, SearchConfigurationError
 from .verify import extract_email, check_website, check_email, verification_status
+from .contact import discover_public_contacts
 from .enrich import ai_categorize
 from .emailer import send_lead_report
 
@@ -52,16 +53,19 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
         title = (item.get("title") or domain).strip()[:240]
         snippet = item.get("content", "")
         website = f"{parsed.scheme}://{parsed.netloc}"
-        email = extract_email(snippet)  # Never synthesize an email address.
         if db.query(Lead).filter(Lead.source_url == source).first():
             continue
         website_ok = await check_website(website)
+        contacts = await discover_public_contacts(website) if website_ok else {"email": None, "phone": None, "evidence": "", "pages_checked": []}
+        # Prefer a role-based address published on the company's own website.
+        email = contacts["email"] or extract_email(snippet)
         syntax_ok, mx_ok = check_email(email)
         status = verification_status(bool(email), website_ok, syntax_ok, mx_ok)
         category = await ai_categorize(title, snippet, req.category)
         confidence = round(0.2 + 0.3*website_ok + (0.25*syntax_ok + 0.25*mx_ok if email else 0), 2)
-        lead = Lead(company=title, domain=domain, website=website, email=email, category=category,
-                    location=req.location, source_url=source, evidence=snippet[:4000], status=status,
+        evidence = (snippet + "\nOfficial-site contact evidence:\n" + contacts["evidence"])[:5000]
+        lead = Lead(company=title, domain=domain, website=website, email=email, phone=contacts["phone"], category=category,
+                    location=req.location, source_url=source, evidence=evidence, status=status,
                     website_ok=website_ok, email_syntax_ok=syntax_ok, mx_ok=mx_ok, confidence=confidence)
         db.add(lead)
         saved.append(lead)
