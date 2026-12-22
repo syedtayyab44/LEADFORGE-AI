@@ -1,11 +1,12 @@
 from functools import lru_cache
+import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
     app_name: str = "LEADFORGE AI"
     app_secret: str = "development-only-change-me"
-    database_url: str = "sqlite:///./leadforge.db"
+    database_url: str = "sqlite:////tmp/leadforge.db" if os.getenv("VERCEL") else "sqlite:///./leadforge.db"
     search_provider: str = "tavily"
     tavily_api_key: str = ""
     serpapi_api_key: str = ""
