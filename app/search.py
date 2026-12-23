@@ -75,7 +75,7 @@ def parse_bing_rss_results(xml: str, limit: int = 20) -> list[dict]:
     return results
 
 
-async def search_web(query: str, limit: int = 20) -> list[dict]:
+async def search_web(query: str, limit: int = 20, country: str = "Pakistan") -> list[dict]:
     """Best-effort public search with DuckDuckGo and Bing RSS; no API key required."""
     timeout = httpx.Timeout(20.0, connect=8.0)
     headers = {
@@ -83,10 +83,17 @@ async def search_web(query: str, limit: int = 20) -> list[dict]:
         "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml",
         "Accept-Language": "en-US,en;q=0.9",
     }
+    locale_by_country = {
+        "Pakistan": "pk-en", "United Kingdom": "uk-en", "United States": "us-en",
+        "India": "in-en", "United Arab Emirates": "ae-en", "Canada": "ca-en",
+        "Australia": "au-en", "Saudi Arabia": "sa-en", "Germany": "de-de",
+        "France": "fr-fr", "Singapore": "sg-en", "Worldwide": "wt-wt",
+    }
+    locale = locale_by_country.get(country, "wt-wt")
     errors: list[str] = []
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=headers) as client:
         try:
-            response = await client.get(DDG_HTML_URL, params={"q": query, "kl": "pk-en"})
+            response = await client.get(DDG_HTML_URL, params={"q": query, "kl": locale})
             response.raise_for_status()
             results = parse_search_results(response.text, limit)
             if results:
