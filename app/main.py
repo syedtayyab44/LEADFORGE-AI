@@ -15,6 +15,7 @@ from .db import get_db, init_db
 from .emailer import send_lead_report
 from .enrich import ai_categorize
 from .models import Lead, SearchRun
+from .locations import cities_for_country
 from .schemas import LeadRunRequest
 from .search import search_web
 from .verify import check_email, check_website_details, email_check_status, extract_email, verification_status
@@ -152,6 +153,12 @@ def apply_lead_filters(
             Lead.country.ilike(term),
         ))
     return query
+
+
+@app.get("/api/locations/cities")
+def location_cities(country: str = Query(..., min_length=2, max_length=80)):
+    """Return city choices scoped to the selected country."""
+    return {"country": country, "cities": cities_for_country(country)}
 
 
 @app.get("/api/health")
