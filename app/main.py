@@ -329,7 +329,6 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
             location=(req.full_location or req.country)[:180],
             country=req.country,
             city=req.city or None,
-            region=req.region or None,
             target_market_type=req.market_type,
             target_employee_range=req.employee_range,
             target_revenue_range=req.revenue_range,
