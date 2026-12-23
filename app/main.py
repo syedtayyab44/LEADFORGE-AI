@@ -22,7 +22,7 @@ from .verify import check_email, check_website_details, email_check_status, extr
 
 app = FastAPI(
     title="LEADFORGE AI",
-    version="1.2.0",
+    version="1.3.0",
     description="Evidence-first business prospect discovery, qualification filters and transparent checks",
 )
 
