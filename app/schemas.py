@@ -6,7 +6,6 @@ class LeadRunRequest(BaseModel):
     market_type: Literal["B2B", "B2C", "Both"] = "B2B"
     country: str = Field(default="Pakistan", min_length=2, max_length=80)
     city: str = Field(default="Lahore", max_length=100)
-    region: str = Field(default="Punjab", max_length=100)
     location: str | None = Field(default=None, max_length=180)
     employee_range: str | None = Field(default=None, max_length=40)
     revenue_range: str | None = Field(default=None, max_length=60)
@@ -19,6 +18,4 @@ class LeadRunRequest(BaseModel):
 
     @property
     def full_location(self) -> str:
-        if self.location and not (self.country or self.city or self.region):
-            return self.location
-        return ", ".join(part.strip() for part in [self.city, self.region, self.country] if part and part.strip())
+        return ", ".join(part.strip() for part in [self.city, self.country] if part and part.strip())
