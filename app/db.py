@@ -31,10 +31,13 @@ def init_db():
         "contact_pages": "TEXT", "last_verified_at": "TIMESTAMP", "score_reasons": "TEXT",
     }
     existing = {column["name"] for column in inspect(engine).get_columns("leads")}
+    search_run_columns = {column["name"] for column in inspect(engine).get_columns("search_runs")}
     with engine.begin() as connection:
         for name, sql_type in additions.items():
             if name not in existing:
                 connection.execute(text(f"ALTER TABLE leads ADD COLUMN {name} {sql_type}"))
+        if "invalid_links_skipped" not in search_run_columns:
+            connection.execute(text("ALTER TABLE search_runs ADD COLUMN invalid_links_skipped INTEGER NOT NULL DEFAULT 0"))
 
 def get_db():
     db = SessionLocal()
