@@ -6,7 +6,7 @@ LEADFORGE searches DuckDuckGo's public HTML endpoint and falls back to Bing RSS.
 
 ## What it does
 
-- Discover businesses by B2B, B2C or combined market, industry, country, city, region and custom keywords.
+- Discover businesses by B2B, B2C or combined market, industry, country-specific city selector and custom keywords. City choices are filtered automatically when the country changes; unlisted cities can be entered manually.
 - Target an Ideal Customer Profile using employee-range, publicly reported revenue-range, company-type, buyer-role and use-case search criteria.
 - Search public web results without Tavily, SerpAPI, OpenAI, Anthropic or Gemini credentials.
 - Crawl an official website and up to three same-domain contact/about pages, respecting the site's robots.txt rules.
@@ -64,6 +64,7 @@ No contact details are guessed. Directory-only prospects remain unverified. Sear
 ## API
 
 - GET /api/health — service health, version and configured storage type.
+- GET /api/locations/cities?country=Pakistan — country-specific city options.
 - GET /api/stats — totals, coverage, duplicate/search-run metrics and grouped breakdowns.
 - POST /api/leads/run — discover with market_type, category, country, city, region, employee_range, revenue_range, company_type, buyer_role, use_case, keywords, limit and optional send_email.
 - GET /api/leads — filter by status, category, country, city, market_type, employee_range, revenue_range and text query.
