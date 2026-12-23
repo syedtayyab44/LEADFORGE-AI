@@ -11,10 +11,10 @@ ROLE_PREFIXES = ("info@", "sales@", "hello@", "contact@", "support@", "office@",
 async def discover_public_contacts(website: str) -> dict:
     parsed = urlparse(website)
     host = parsed.netloc.lower().removeprefix("www.")
-    result = {"email": None, "phone": None, "evidence": "", "pages_checked": []}
+    result = {"email": None, "phone": None, "linkedin_url": None, "evidence": "", "pages_checked": []}
     if not host:
         return result
-    headers = {"User-Agent": "LEADFORGE-AI/1.0 (+public business contact discovery)"}
+    headers = {"User-Agent": "LEADFORGE-AI/1.2 (+public business contact discovery)"}
     async with httpx.AsyncClient(timeout=9, follow_redirects=True, headers=headers) as client:
         allowed = True
         try:
@@ -29,20 +29,25 @@ async def discover_public_contacts(website: str) -> dict:
         if not allowed:
             return result
         urls = [website]
+        email_candidates, phone_candidates, evidence = [], [], []
         try:
             home = await client.get(website)
             if home.status_code < 400:
                 soup = BeautifulSoup(home.text[:1_000_000], "html.parser")
-                for a in soup.select("a[href]"):
-                    href = urljoin(website, a.get("href", ""))
-                    p = urlparse(href)
-                    label = (a.get_text(" ", strip=True) + " " + href).lower()
-                    if p.netloc.lower().removeprefix("www.") == host and any(k in label for k in ("contact", "about", "get in touch")):
-                        if href not in urls and len(urls) < 4:
-                            urls.append(href)
+                for anchor in soup.select("a[href]"):
+                    href = urljoin(website, anchor.get("href", ""))
+                    link = urlparse(href)
+                    label = (anchor.get_text(" ", strip=True) + " " + href).lower()
+                    if link.netloc.lower().removeprefix("www.") == host:
+                        if any(word in label for word in ("contact", "about", "get in touch")):
+                            if href not in urls and len(urls) < 4:
+                                urls.append(href)
+                    elif link.netloc.lower().endswith("linkedin.com"):
+                        path = link.path.lower()
+                        if result["linkedin_url"] is None and (path.startswith("/company/") or path.startswith("/showcase/")):
+                            result["linkedin_url"] = href.split("?", 1)[0]
         except httpx.HTTPError:
             pass
-        email_candidates, phone_candidates, evidence = [], [], []
         for url in urls:
             try:
                 response = await client.get(url)
