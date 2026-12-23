@@ -58,4 +58,5 @@ class SearchRun(Base):
     found: Mapped[int] = mapped_column(Integer, default=0)
     saved: Mapped[int] = mapped_column(Integer, default=0)
     duplicates_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    invalid_links_skipped: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
