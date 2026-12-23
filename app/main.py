@@ -94,7 +94,7 @@ def stats(db: Session = Depends(get_db)):
 async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
     query = f"{req.category} businesses companies {req.full_location} {req.keywords} official website contact email"
     try:
-        results = await search_web(query, req.limit)
+        results = await search_web(query, req.limit, req.country)
     except Exception as exc:
         raise HTTPException(502, f"Public search temporarily unavailable: {type(exc).__name__}. Retry shortly.") from exc
 
