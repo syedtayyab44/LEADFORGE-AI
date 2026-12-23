@@ -185,6 +185,10 @@ def stats(db: Session = Depends(get_db)):
     runs = db.query(func.count(SearchRun.id)).scalar() or 0
     discovered = db.query(func.coalesce(func.sum(SearchRun.found), 0)).scalar() or 0
     duplicates = db.query(func.coalesce(func.sum(SearchRun.duplicates_skipped), 0)).scalar() or 0
+    invalid_links = db.query(func.coalesce(func.sum(SearchRun.invalid_links_skipped), 0)).scalar() or 0
+    score_leads = db.query(Lead).all()
+    average_evidence_score = round(sum(evidence_score(lead)[0] for lead in score_leads) / len(score_leads), 1) if score_leads else 0
+    average_opportunity_score = round(sum(opportunity_score(lead) for lead in score_leads) / len(score_leads), 1) if score_leads else 0
 
     def grouped(column):
         rows = (
@@ -215,6 +219,9 @@ def stats(db: Session = Depends(get_db)):
         "search_runs": runs,
         "discovered_results": discovered,
         "duplicates_skipped": duplicates,
+        "invalid_links_skipped": invalid_links,
+        "average_evidence_score": average_evidence_score,
+        "average_opportunity_score": average_opportunity_score,
         "by_search_city": grouped(Lead.city),
         "by_industry": grouped(Lead.category),
         "by_country": grouped(Lead.country),
@@ -253,11 +260,12 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
 
     saved = []
     skipped = 0
+    invalid_links_skipped = 0
     for item in results[:req.limit]:
         source = item.get("url", "")
         parsed = urlparse(source)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
-            skipped += 1
+            invalid_links_skipped += 1
             continue
         domain = parsed.hostname.lower().removeprefix("www.")
         directory_hosts = (
@@ -346,6 +354,7 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
         query=query, category=req.category, market_type=req.market_type,
         country=req.country, city=req.city, found=len(results), saved=len(saved),
         duplicates_skipped=skipped,
+        invalid_links_skipped=invalid_links_skipped,
     ))
     try:
         db.commit()
@@ -373,6 +382,7 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
 
     return {
         "query": query, "found": len(results), "saved": len(rows), "skipped": skipped,
+        "invalid_links_skipped": invalid_links_skipped,
         "emailed": emailed, "email_setup_required": email_setup_required, "leads": rows,
     }
 
