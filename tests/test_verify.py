@@ -1,8 +1,9 @@
 from types import SimpleNamespace
 
-from app.verify import extract_email, verification_status
-from app.search import parse_search_results, parse_bing_rss_results
-from app.main import opportunity_score
+from app.main import csv_safe, evidence_score, opportunity_score
+from app.schemas import LeadRunRequest
+from app.search import parse_bing_rss_results, parse_search_results
+from app.verify import email_check_status, extract_email, verification_status
 
 
 def test_extract_email_only_from_evidence():
@@ -14,6 +15,12 @@ def test_status_requires_all_checks():
     assert verification_status(True, True, True, True) == "verified_contact"
     assert verification_status(False, True, True, True) == "unverified"
     assert verification_status(True, True, True, False) == "unverified"
+
+
+def test_email_status_never_claims_mailbox_verification():
+    assert email_check_status("info@example.com", True, True) == "mx_ok_mailbox_not_checked"
+    assert email_check_status("info@example.com", True, False) == "mx_missing"
+    assert email_check_status(None, False, False) == "no_public_email"
 
 
 def test_parse_duckduckgo_redirect_and_deduplicate_domain():
@@ -57,10 +64,45 @@ def test_parse_bing_rss_results_and_deduplicate():
     assert rows[1]["url"] == "https://another.example.pk/"
 
 
-def test_opportunity_score_prioritizes_missing_website_and_contacts():
-    weak = SimpleNamespace(website=None, website_ok=False, email=None, phone=None, confidence=0.0)
-    strong = SimpleNamespace(website="https://example.com", website_ok=True, email="info@example.com",
-                             phone="+1 555 0100", confidence=1.0)
+def test_opportunity_and_evidence_scores_are_bounded_and_distinct():
+    weak = SimpleNamespace(
+        website=None, website_ok=False, email=None, phone=None, confidence=0.0,
+        email_from_official_site=False, email_syntax_ok=False, mx_ok=False,
+        phone_status="not_found", source_url="", contact_pages=None,
+    )
+    strong = SimpleNamespace(
+        website="https://example.com", website_ok=True, email="info@example.com",
+        phone="+1 555 0100", confidence=1.0, email_from_official_site=True,
+        email_syntax_ok=True, mx_ok=True,
+        phone_status="published_on_official_website_unverified",
+        source_url="https://example.com", contact_pages="https://example.com/contact",
+    )
     assert opportunity_score(weak) > opportunity_score(strong)
     assert 0 <= opportunity_score(weak) <= 100
     assert 0 <= opportunity_score(strong) <= 100
+    score, reasons = evidence_score(strong)
+    assert score == 100
+    assert "MX checks" in reasons
+
+
+def test_icp_request_fields_and_blank_location_are_supported():
+    request = LeadRunRequest(
+        category="Solar installers",
+        market_type="B2B",
+        country="United Kingdom",
+        city="",
+        region="",
+        employee_range="11-50",
+        revenue_range="$1M-$10M",
+        company_type="Private",
+        buyer_role="Operations Director",
+        use_case="AI automation",
+    )
+    assert request.full_location == "United Kingdom"
+    assert request.employee_range == "11-50"
+    assert request.market_type == "B2B"
+
+
+def test_csv_formula_injection_is_neutralized():
+    assert csv_safe("=HYPERLINK('x')").startswith("'=")
+    assert csv_safe("normal company") == "normal company"
