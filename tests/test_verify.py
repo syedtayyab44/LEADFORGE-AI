@@ -1,15 +1,19 @@
+from types import SimpleNamespace
+
 from app.verify import extract_email, verification_status
+from app.search import parse_search_results, parse_bing_rss_results
+from app.main import opportunity_score
+
 
 def test_extract_email_only_from_evidence():
     assert extract_email("Contact team@example.com for details") == "team@example.com"
     assert extract_email("No contact listed") is None
 
+
 def test_status_requires_all_checks():
     assert verification_status(True, True, True, True) == "verified_contact"
     assert verification_status(False, True, True, True) == "unverified"
     assert verification_status(True, True, True, False) == "unverified"
-
-from app.search import parse_search_results
 
 
 def test_parse_duckduckgo_redirect_and_deduplicate_domain():
@@ -38,9 +42,6 @@ def test_parse_search_results_rejects_non_http_links():
     assert parse_search_results(html, limit=5) == []
 
 
-from app.search import parse_bing_rss_results
-
-
 def test_parse_bing_rss_results_and_deduplicate():
     xml = """
     <rss><channel>
@@ -54,3 +55,12 @@ def test_parse_bing_rss_results_and_deduplicate():
     assert rows[0]["title"] == "Local shop"
     assert rows[0]["content"] == "Independent shop in Lahore."
     assert rows[1]["url"] == "https://another.example.pk/"
+
+
+def test_opportunity_score_prioritizes_missing_website_and_contacts():
+    weak = SimpleNamespace(website=None, website_ok=False, email=None, phone=None, confidence=0.0)
+    strong = SimpleNamespace(website="https://example.com", website_ok=True, email="info@example.com",
+                             phone="+1 555 0100", confidence=1.0)
+    assert opportunity_score(weak) > opportunity_score(strong)
+    assert 0 <= opportunity_score(weak) <= 100
+    assert 0 <= opportunity_score(strong) <= 100
