@@ -78,6 +78,7 @@ def stats(db: Session = Depends(get_db)):
     no_website = db.query(func.count(Lead.id)).filter(Lead.website.is_(None)).scalar() or 0
     with_email = db.query(func.count(Lead.id)).filter(Lead.email.is_not(None)).scalar() or 0
     with_phone = db.query(func.count(Lead.id)).filter(Lead.phone.is_not(None)).scalar() or 0
+    with_contact = db.query(func.count(Lead.id)).filter(or_(Lead.email.is_not(None), Lead.phone.is_not(None))).scalar() or 0
     return {
         "total": total,
         "verified": verified,
@@ -85,6 +86,7 @@ def stats(db: Session = Depends(get_db)):
         "no_website": no_website,
         "with_email": with_email,
         "with_phone": with_phone,
+        "with_contact": with_contact,
     }
 
 
