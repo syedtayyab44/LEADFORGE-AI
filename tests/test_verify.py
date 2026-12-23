@@ -4,6 +4,7 @@ from app.main import csv_safe, evidence_score, opportunity_score
 from app.schemas import LeadRunRequest
 from app.search import parse_bing_rss_results, parse_search_results
 from app.verify import email_check_status, extract_email, verification_status
+from app.locations import cities_for_country
 
 
 def test_extract_email_only_from_evidence():
@@ -91,7 +92,6 @@ def test_icp_request_fields_and_blank_location_are_supported():
         market_type="B2B",
         country="United Kingdom",
         city="",
-        region="",
         employee_range="11-50",
         revenue_range="$1M-$10M",
         company_type="Private",
@@ -106,3 +106,12 @@ def test_icp_request_fields_and_blank_location_are_supported():
 def test_csv_formula_injection_is_neutralized():
     assert csv_safe("=HYPERLINK('x')").startswith("'=")
     assert csv_safe("normal company") == "normal company"
+
+
+def test_country_city_directory_is_country_scoped():
+    assert "Lahore" in cities_for_country("Pakistan")
+    assert "London" in cities_for_country("United Kingdom")
+    assert "Dubai" in cities_for_country("United Arab Emirates")
+    assert "Lahore" not in cities_for_country("United Kingdom")
+    assert cities_for_country("Unknown Country") == []
+    assert "Singapore" in cities_for_country("Worldwide")
