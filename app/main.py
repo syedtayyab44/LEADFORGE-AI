@@ -496,7 +496,7 @@ EXPORT_FIELDS = [
     "email_from_official_site", "phone_status", "linkedin_url",
     "confidence", "evidence_score", "score_reasons", "opportunity_score",
     "last_verified_at", "evidence",
-)
+]
 
 
 def _filtered_export_leads(
