@@ -320,8 +320,8 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
             )
             category = await ai_categorize(title, snippet, req.category)
             evidence = (
-                "Search result snippet:\\n" + snippet
-                + "\\nOfficial-site contact evidence:\\n" + contacts["evidence"]
+                "Search result snippet:\n" + snippet
+                + "\nOfficial-site contact evidence:\n" + contacts["evidence"]
             )[:5000]
             confidence = round(
                 0.35 * bool(website_ok)
@@ -360,7 +360,7 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
                 email_from_official_site=email_from_official_site,
                 phone_status=phone_status,
                 linkedin_url=contacts["linkedin_url"],
-                contact_pages="\\n".join(contacts["pages_checked"]),
+                contact_pages="\n".join(contacts["pages_checked"]),
                 last_verified_at=datetime.now(timezone.utc),
                 confidence=confidence,
             )
