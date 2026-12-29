@@ -32,14 +32,12 @@ def _unique_append(results: list[dict], seen: set[str], title: str, href: str, s
     if not url:
         return
     parsed = urlparse(url)
-    host = parsed.netloc.lower().removeprefix("www.")
-    # Preserve distinct business listings on shared directories (e.g. /biz/name).
-    # Ignore query strings so tracking variants do not create duplicate records.
-    path = parsed.path.rstrip("/") or "/"
-    key = host + path
-    if key in seen:
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    # The lead pipeline stores one official business website per domain.
+    # Collapse path, query and www variants at discovery time.
+    if not host or host in seen:
         return
-    seen.add(key)
+    seen.add(host)
     results.append({"title": title.strip(), "url": url, "content": snippet.strip()})
 
 
