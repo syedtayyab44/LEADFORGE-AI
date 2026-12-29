@@ -27,8 +27,11 @@ jobs:
           version: "0.0.26"
           working-directory: blood
       - name: Check Blood package
-        run: blood check blood
+        run: blood check .
+        working-directory: blood
       - name: Run Blood tests
-        run: blood test blood
+        run: blood test .
+        working-directory: blood
       - name: Lint Blood package
-        run: blood lint blood
+        run: blood lint .
+        working-directory: blood
