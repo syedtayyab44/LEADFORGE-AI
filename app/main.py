@@ -5,12 +5,6 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, StreamingResponse
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A3, landscape
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from xml.sax.saxutils import escape
 from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session
@@ -517,6 +511,8 @@ def export_xlsx(
     db: Session = Depends(get_db),
 ):
     """Export filtered lead records and evidence to an Excel workbook."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
     leads = _filtered_export_leads(
         db, status, category, country, city, market_type,
         employee_range, revenue_range, q,
@@ -560,6 +556,10 @@ def export_pdf(
     db: Session = Depends(get_db),
 ):
     """Export filtered leads with source and evidence snippets to a PDF report."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A3, landscape
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     leads = _filtered_export_leads(
         db, status, category, country, city, market_type,
         employee_range, revenue_range, q,
