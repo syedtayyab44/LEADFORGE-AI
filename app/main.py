@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 from datetime import datetime, timezone
@@ -263,6 +264,12 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
     saved = []
     skipped = 0
     invalid_links_skipped = 0
+    candidates = []
+    directory_hosts = (
+        "google.com", "yelp.com", "facebook.com", "instagram.com", "linkedin.com",
+        "yellowpages.com", "mapquest.com", "tripadvisor.com", "clutch.co",
+        "glassdoor.com", "indeed.com", "crunchbase.com",
+    )
     for item in results[:req.limit]:
         source = item.get("url", "")
         parsed = urlparse(source)
@@ -270,85 +277,88 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
             invalid_links_skipped += 1
             continue
         domain = parsed.hostname.lower().removeprefix("www.")
-        directory_hosts = (
-            "google.com", "yelp.com", "facebook.com", "instagram.com", "linkedin.com",
-            "yellowpages.com", "mapquest.com", "tripadvisor.com", "clutch.co",
-            "glassdoor.com", "indeed.com", "crunchbase.com",
-        )
-        is_directory = any(domain == host or domain.endswith("." + host) for host in directory_hosts)
-        title = (item.get("title") or domain).strip()[:240]
-        snippet = item.get("content", "") or ""
-        business_domain = None if is_directory else domain
-        website = None if is_directory else parsed.scheme + "://" + parsed.netloc
-        duplicate_query = db.query(Lead)
-        duplicate = (
-            duplicate_query.filter(Lead.domain == business_domain).first()
-            if business_domain else duplicate_query.filter(Lead.source_url == source).first()
-        )
+        if any(domain == host or domain.endswith("." + host) for host in directory_hosts):
+            skipped += 1
+            continue
+        duplicate = db.query(Lead).filter(Lead.domain == domain).first()
         if duplicate:
             skipped += 1
             continue
+        candidates.append((item, source, domain, (item.get("title") or domain).strip()[:240],
+                           item.get("content", "") or ""))
 
-        website_ok, website_code = await check_website_details(website) if website else (False, None)
-        contacts = (
-            await discover_public_contacts(website)
-            if website_ok and website
-            else {"email": None, "phone": None, "linkedin_url": None, "evidence": "", "pages_checked": []}
-        )
-        # Contact details must originate from the official website crawler only.
-        email = contacts["email"]
-        email_from_official_site = bool(contacts["email"])
-        syntax_ok, mx_ok = check_email(email)
-        status = verification_status(email_from_official_site, website_ok, syntax_ok, mx_ok)
-        email_status = email_check_status(email, syntax_ok, mx_ok)
-        phone_status = "published_on_official_website_unverified" if contacts["phone"] else "not_found"
-        category = await ai_categorize(title, snippet, req.category)
-        evidence = (
-            "Search result snippet:\n" + snippet
-            + "\nOfficial-site contact evidence:\n" + contacts["evidence"]
-        )[:5000]
-        confidence = round(
-            0.35 * bool(website_ok)
-            + 0.30 * bool(email_from_official_site and syntax_ok and mx_ok)
-            + 0.15 * bool(contacts["phone"])
-            + 0.10 * bool(source)
-            + 0.10 * bool(contacts["pages_checked"]),
-            2,
-        )
-        lead = Lead(
-            company=title,
-            domain=business_domain,
-            website=website,
-            email=email,
-            phone=contacts["phone"],
-            category=category,
-            location=(req.full_location or req.country)[:180],
-            country=req.country,
-            city=req.city or None,
-            target_market_type=req.market_type,
-            target_employee_range=req.employee_range,
-            target_revenue_range=req.revenue_range,
-            target_company_type=req.company_type,
-            target_buyer_role=req.buyer_role,
-            target_use_case=req.use_case,
-            location_basis="search_target",
-            source_url=source,
-            evidence=evidence,
-            status=status,
-            website_ok=website_ok,
-            website_status="reachable" if website_ok else "not_reachable",
-            website_status_code=website_code,
-            email_syntax_ok=syntax_ok,
-            mx_ok=mx_ok,
-            email_status=email_status,
-            email_from_official_site=email_from_official_site,
-            phone_status=phone_status,
-            linkedin_url=contacts["linkedin_url"],
-            contact_pages="\n".join(contacts["pages_checked"]),
-            last_verified_at=datetime.now(timezone.utc),
-            confidence=confidence,
-        )
-        lead.score_reasons = evidence_score(lead)[1]
+    semaphore = asyncio.Semaphore(12)
+
+    async def process_candidate(candidate):
+        item, source, domain, title, snippet = candidate
+        website = urlparse(source).scheme + "://" + urlparse(source).netloc
+        async with semaphore:
+            website_ok, website_code = await check_website_details(website)
+            contacts = (
+                await discover_public_contacts(website)
+                if website_ok
+                else {"email": None, "phone": None, "linkedin_url": None, "evidence": "", "pages_checked": []}
+            )
+            # Only the official-site crawler can populate public contact fields.
+            email = contacts["email"]
+            syntax_ok, mx_ok = await asyncio.to_thread(check_email, email)
+            email_from_official_site = bool(email)
+            status = verification_status(email_from_official_site, website_ok, syntax_ok, mx_ok)
+            email_status = email_check_status(email, syntax_ok, mx_ok)
+            phone_status = (
+                "published_on_official_website_unverified" if contacts["phone"] else "not_found"
+            )
+            category = await ai_categorize(title, snippet, req.category)
+            evidence = (
+                "Search result snippet:\\n" + snippet
+                + "\\nOfficial-site contact evidence:\\n" + contacts["evidence"]
+            )[:5000]
+            confidence = round(
+                0.35 * bool(website_ok)
+                + 0.30 * bool(email_from_official_site and syntax_ok and mx_ok)
+                + 0.15 * bool(contacts["phone"])
+                + 0.10 * bool(source)
+                + 0.10 * bool(contacts["pages_checked"]),
+                2,
+            )
+            lead = Lead(
+                company=title,
+                domain=domain,
+                website=website,
+                email=email,
+                phone=contacts["phone"],
+                category=category,
+                location=(req.full_location or req.country)[:180],
+                country=req.country,
+                city=req.city or None,
+                target_market_type=req.market_type,
+                target_employee_range=req.employee_range,
+                target_revenue_range=req.revenue_range,
+                target_company_type=req.company_type,
+                target_buyer_role=req.buyer_role,
+                target_use_case=req.use_case,
+                location_basis="search_target",
+                source_url=source,
+                evidence=evidence,
+                status=status,
+                website_ok=website_ok,
+                website_status="reachable" if website_ok else "not_reachable",
+                website_status_code=website_code,
+                email_syntax_ok=syntax_ok,
+                mx_ok=mx_ok,
+                email_status=email_status,
+                email_from_official_site=email_from_official_site,
+                phone_status=phone_status,
+                linkedin_url=contacts["linkedin_url"],
+                contact_pages="\\n".join(contacts["pages_checked"]),
+                last_verified_at=datetime.now(timezone.utc),
+                confidence=confidence,
+            )
+            lead.score_reasons = evidence_score(lead)[1]
+            return lead
+
+    processed = await asyncio.gather(*(process_candidate(candidate) for candidate in candidates))
+    for lead in processed:
         db.add(lead)
         saved.append(lead)
 
