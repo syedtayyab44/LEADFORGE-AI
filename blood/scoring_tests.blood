@@ -57,3 +57,8 @@ test "opportunity score prioritizes missing digital presence" {
 test "confidence input is clamped" {
     assert opportunity_score(true, true, true, true, 150) == 25
 }
+
+test "confidence penalty matches ties-to-even rounding" {
+    assert opportunity_score(true, true, true, true, 95) == 25
+    assert opportunity_score(true, true, true, true, 85) == 27
+}
