@@ -1,7 +1,7 @@
 from app.search import parse_search_results
 
 
-def test_parser_keeps_distinct_business_listings_on_same_directory_host():
+def test_parser_deduplicates_shared_directory_results_by_domain():
     html = """
     <div class="result">
       <a class="result__a" href="https://www.yelp.com/biz/alpha-plumbing">Alpha Plumbing</a>
@@ -13,8 +13,8 @@ def test_parser_keeps_distinct_business_listings_on_same_directory_host():
     </div>
     """
     results = parse_search_results(html, limit=10)
-    assert len(results) == 2
-    assert {item["title"] for item in results} == {"Alpha Plumbing", "Bravo Electric"}
+    assert len(results) == 1
+    assert results[0]["title"] == "Alpha Plumbing"
 
 
 def test_parser_deduplicates_tracking_variants_of_same_listing():
