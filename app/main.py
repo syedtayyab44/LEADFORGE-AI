@@ -5,6 +5,13 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, StreamingResponse
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A3, landscape
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from xml.sax.saxutils import escape
 from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session
 
@@ -17,8 +24,8 @@ from .enrich import ai_categorize
 from .models import Lead, SearchRun
 from .locations import cities_for_country
 from .schemas import LeadRunRequest
-from .search import search_web
-from .verify import check_email, check_website_details, email_check_status, extract_email, verification_status
+from .search import generate_search_queries, multi_query_search
+from .verify import check_email, check_website_details, email_check_status, verification_status
 
 app = FastAPI(
     title="LEADFORGE AI",
@@ -237,29 +244,23 @@ def stats(db: Session = Depends(get_db)):
 
 @app.post("/api/leads/run")
 async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
-    market_terms = {
-        "B2B": "B2B business suppliers distributors manufacturers service providers",
-        "B2C": "consumer brands retailers shops stores customer services",
-        "Both": "business suppliers retailers consumer brands companies",
-    }[req.market_type]
-    target_terms = []
-    if req.employee_range:
-        target_terms.append(req.employee_range + " employees")
-    if req.revenue_range:
-        target_terms.append(req.revenue_range + " annual revenue")
-    if req.company_type:
-        target_terms.append(req.company_type + " company")
-    if req.buyer_role:
-        target_terms.append(req.buyer_role + " decision maker contact")
-    if req.use_case:
-        target_terms.append(req.use_case)
-    query_parts = [
-        req.category, market_terms, req.full_location, " ".join(target_terms),
-        req.keywords, "official website contact",
-    ]
-    query = " ".join(part.strip() for part in query_parts if part and part.strip())
+    queries = generate_search_queries(
+        category=req.category,
+        city=req.city,
+        country=req.country,
+        market_type=req.market_type,
+        keywords=req.keywords,
+    )
+    query = " | ".join(queries)
     try:
-        results = await search_web(query, req.limit, req.country)
+        results = await multi_query_search(
+            category=req.category,
+            city=req.city,
+            country=req.country,
+            market_type=req.market_type,
+            keywords=req.keywords,
+            limit=req.limit,
+        )
     except Exception as exc:
         raise HTTPException(
             502, "Public search temporarily unavailable: " + type(exc).__name__ + ". Retry shortly."
@@ -300,7 +301,8 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
             if website_ok and website
             else {"email": None, "phone": None, "linkedin_url": None, "evidence": "", "pages_checked": []}
         )
-        email = contacts["email"] or extract_email(snippet)
+        # Contact details must originate from the official website crawler only.
+        email = contacts["email"]
         email_from_official_site = bool(contacts["email"])
         syntax_ok, mx_ok = check_email(email)
         status = verification_status(email_from_official_site, website_ok, syntax_ok, mx_ok)
@@ -368,6 +370,7 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(500, "Could not save leads. Check database configuration and retry.") from exc
 
+    saved.sort(key=lambda lead: evidence_score(lead)[0], reverse=True)
     rows = [serialize_lead(lead) for lead in saved]
     emailed = False
     email_setup_required = False
@@ -465,6 +468,163 @@ def export_csv(
         iter([out.getvalue()]),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=leadforge-leads.csv"},
+    )
+
+
+
+
+EXPORT_FIELDS = [
+    "company", "domain", "website", "email", "phone", "category",
+    "country", "city", "region", "location", "location_basis", "market_type",
+    "target_employee_range", "target_revenue_range", "target_company_type",
+    "target_buyer_role", "target_use_case", "source_url", "contact_pages",
+    "status", "website_status", "website_status_code", "email_status",
+    "email_from_official_site", "phone_status", "linkedin_url",
+    "confidence", "evidence_score", "score_reasons", "opportunity_score",
+    "last_verified_at", "evidence",
+)
+
+
+def _filtered_export_leads(
+    db: Session,
+    status: str | None = None,
+    category: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
+    market_type: str | None = None,
+    employee_range: str | None = None,
+    revenue_range: str | None = None,
+    q: str | None = None,
+):
+    leads = apply_lead_filters(
+        db, status, category, country, city, market_type,
+        employee_range, revenue_range, q,
+    ).all()
+    leads.sort(key=lambda lead: evidence_score(lead)[0], reverse=True)
+    return leads
+
+
+@app.get("/api/leads/export.xlsx")
+def export_xlsx(
+    status: str | None = None,
+    category: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
+    market_type: str | None = Query(None, pattern="^(B2B|B2C|Both)$"),
+    employee_range: str | None = None,
+    revenue_range: str | None = None,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Export filtered lead records and evidence to an Excel workbook."""
+    leads = _filtered_export_leads(
+        db, status, category, country, city, market_type,
+        employee_range, revenue_range, q,
+    )
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "LEADFORGE Leads"
+    sheet.append(EXPORT_FIELDS)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="35245F")
+    for lead in leads:
+        row = serialize_lead(lead)
+        sheet.append([csv_safe(row.get(field)) for field in EXPORT_FIELDS])
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    for column in sheet.columns:
+        letter = column[0].column_letter
+        max_length = max((len(str(cell.value or "")) for cell in column[:100]), default=12)
+        sheet.column_dimensions[letter].width = min(max(max_length + 2, 12), 48)
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="leadforge-leads.xlsx"'},
+    )
+
+
+@app.get("/api/leads/export.pdf")
+def export_pdf(
+    status: str | None = None,
+    category: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
+    market_type: str | None = Query(None, pattern="^(B2B|B2C|Both)$"),
+    employee_range: str | None = None,
+    revenue_range: str | None = None,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Export filtered leads with source and evidence snippets to a PDF report."""
+    leads = _filtered_export_leads(
+        db, status, category, country, city, market_type,
+        employee_range, revenue_range, q,
+    )
+    output = io.BytesIO()
+    doc = SimpleDocTemplate(
+        output, pagesize=landscape(A3),
+        rightMargin=18, leftMargin=18, topMargin=20, bottomMargin=20,
+    )
+    styles = getSampleStyleSheet()
+    small = ParagraphStyle(
+        "LeadForgeSmall", parent=styles["BodyText"], fontName="Helvetica",
+        fontSize=6.5, leading=8, spaceAfter=0,
+    )
+    story = [
+        Paragraph("LEADFORGE AI — Evidence-first lead export", styles["Title"]),
+        Paragraph(f"Records: {len(leads)} · Sorted by evidence score (highest first)", styles["Normal"]),
+        Spacer(1, 10),
+    ]
+    data = [[
+        "Company", "Category", "Location", "Website", "Public email",
+        "Public phone", "Evidence", "Source URL", "Evidence snippet",
+    ]]
+    for lead in leads:
+        row = serialize_lead(lead)
+        def cell(value, max_chars=700):
+            text_value = str(value or "")[:max_chars]
+            return Paragraph(escape(text_value).replace("\n", "<br/>"), small)
+        data.append([
+            cell(row.get("company"), 160),
+            cell(row.get("category"), 100),
+            cell(", ".join(str(x) for x in (row.get("city"), row.get("country")) if x), 100),
+            cell(row.get("website"), 180),
+            cell(row.get("email"), 120),
+            cell(row.get("phone"), 80),
+            cell(f"{row.get('evidence_score', 0)}/100", 20),
+            cell(row.get("source_url"), 220),
+            cell(row.get("evidence"), 700),
+        ])
+    table = Table(
+        data,
+        repeatRows=1,
+        colWidths=[95, 85, 90, 125, 105, 80, 48, 155, 250],
+        hAlign="LEFT",
+    )
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#35245F")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 7),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#CBD5E1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3F4F6")]),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(table)
+    doc.build(story)
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="leadforge-leads.pdf"'},
     )
 
 
