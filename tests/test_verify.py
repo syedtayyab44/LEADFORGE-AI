@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
-from app.net import is_public_http_url\nfrom app.main import csv_safe, evidence_score, opportunity_score
+from app.net import is_public_http_url
+from app.main import csv_safe, evidence_score, opportunity_score
 from app.schemas import LeadRunRequest
 from app.search import parse_bing_rss_results, parse_search_results
 from app.verify import email_check_status, extract_email, verification_status
@@ -116,7 +117,9 @@ def test_country_city_directory_is_country_scoped():
     assert cities_for_country("Unknown Country") == []
     assert "Singapore" in cities_for_country("Worldwide")
 
-\n\ndef test_private_and_local_network_targets_are_rejected():
+
+
+def test_private_and_local_network_targets_are_rejected():
     assert not is_public_http_url("http://127.0.0.1/admin")
     assert not is_public_http_url("http://10.0.0.8/")
     assert not is_public_http_url("http://192.168.1.1/")
