@@ -70,7 +70,7 @@ def parse_bing_rss_results(xml: str, limit: int = 20) -> list[dict]:
         return []
     results: list[dict] = []
     seen: set[str] = set()
-    cap = max(1, min(int(limit), 100))
+    cap = max(1, min(int(limit), 1000))
     for item in root.findall(".//item"):
         title = item.findtext("title", default="")
         href = item.findtext("link", default="")
@@ -156,7 +156,7 @@ async def search_web(query: str, limit: int = 20, country: str = "Pakistan") -> 
     Public HTML/RSS endpoints can throttle or return fewer results than requested;
     callers must treat the cap as a maximum, never a guaranteed result count.
     """
-    cap = max(1, min(int(limit), 100))
+    cap = max(1, min(int(limit), 1000))
     timeout = httpx.Timeout(20.0, connect=8.0)
     headers = {
         "User-Agent": USER_AGENT,
@@ -177,6 +177,8 @@ async def search_web(query: str, limit: int = 20, country: str = "Pakistan") -> 
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=headers) as client:
         # DuckDuckGo HTML uses the "s" offset for subsequent result pages.
         for offset in range(0, cap, 30):
+            if offset:
+                await asyncio.sleep(0.35)
             try:
                 response = await client.get(
                     DDG_HTML_URL, params={"q": query, "kl": locale, "s": offset}
