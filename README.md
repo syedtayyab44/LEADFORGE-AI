@@ -94,3 +94,8 @@ Reliable employee/revenue attributes, named decision-makers, direct dials, mailb
 ## Docker
 
 Run docker compose up --build. Configure only the optional SMTP and database environment variables you need.
+
+
+## Blood scoring core
+
+The deterministic evidence and opportunity scoring rules are also implemented as a focused Blood package in `blood/`. The FastAPI service remains the current web/API runtime; the Blood module has its own pinned-toolchain CI checks and regression tests. See [blood/README.md](blood/README.md). Blood is pre-alpha, so this is an isolated migration step rather than a production runtime replacement.
