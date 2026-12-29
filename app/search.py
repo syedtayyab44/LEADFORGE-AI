@@ -1,3 +1,4 @@
+import asyncio
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 from xml.etree import ElementTree
 
@@ -47,7 +48,7 @@ def parse_search_results(html: str, limit: int = 20) -> list[dict]:
     soup = BeautifulSoup(html or "", "html.parser")
     results: list[dict] = []
     seen: set[str] = set()
-    cap = max(1, min(int(limit), 100))
+    cap = max(1, min(int(limit), 1000))
     for item in soup.select(".result"):
         link = item.select_one(".result__a")
         if not link:
@@ -78,6 +79,75 @@ def parse_bing_rss_results(xml: str, limit: int = 20) -> list[dict]:
         if len(results) >= cap:
             break
     return results
+
+
+
+DIRECTORY_HOSTS = {
+    "yelp.com", "yellowpages.com", "mapquest.com", "tripadvisor.com",
+    "clutch.co", "glassdoor.com", "indeed.com", "crunchbase.com",
+    "facebook.com", "instagram.com", "linkedin.com", "google.com",
+    "bbb.org", "manta.com", "thomasnet.com",
+}
+
+
+def normalize_business_domain(url: str) -> str | None:
+    """Return a normalized host for cross-query deduplication."""
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return None
+        if parsed.username or parsed.password:
+            return None
+        return parsed.hostname.lower().rstrip(".").removeprefix("www.")
+    except ValueError:
+        return None
+
+
+def _is_directory_domain(domain: str) -> bool:
+    return any(domain == host or domain.endswith("." + host) for host in DIRECTORY_HOSTS)
+
+
+def generate_search_queries(
+    category: str,
+    city: str = "",
+    country: str = "",
+    market_type: str = "B2B",
+    keywords: str = "",
+) -> list[str]:
+    """Build varied, location-aware discovery queries without inventing company data."""
+    category = " ".join((category or "").split())
+    city = " ".join((city or "").split())
+    country = " ".join((country or "").split())
+    keywords = " ".join((keywords or "").split())
+    location = " ".join(part for part in (city, country) if part)
+    location = location or country or city
+    market_terms = {
+        "B2B": "businesses companies contractors suppliers",
+        "B2C": "local businesses service providers shops",
+        "Both": "businesses companies service providers",
+    }.get(market_type, "businesses companies")
+
+    candidates = [
+        f"{category} {market_terms} in {location} official website",
+        f"{category} companies in {location} contact",
+        f"{category} service providers {location} website",
+        f"best {category} companies {location}",
+        f"{category} businesses {location} directory",
+        f"list of {category} companies {location}",
+        f"{category} companies {country} official website",
+    ]
+    if keywords:
+        candidates.append(f"{category} {location} {keywords} official website")
+
+    queries = []
+    seen = set()
+    for query in candidates:
+        query = " ".join(query.split()).strip()
+        key = query.casefold()
+        if query and key not in seen:
+            seen.add(key)
+            queries.append(query)
+    return queries[:8]
 
 
 async def search_web(query: str, limit: int = 20, country: str = "Pakistan") -> list[dict]:
@@ -151,3 +221,52 @@ async def search_web(query: str, limit: int = 20, country: str = "Pakistan") -> 
         return results[:cap]
     detail = "; ".join(errors) if errors else "providers returned no parseable results"
     raise RuntimeError("Public search temporarily unavailable (" + detail + "). Retry shortly.")
+
+async def multi_query_search(
+    category: str,
+    city: str,
+    country: str,
+    market_type: str,
+    keywords: str,
+    limit: int,
+    delay_seconds: float = 0.8,
+) -> list[dict]:
+    """Run several targeted queries and return unique non-directory business domains.
+
+    The requested limit is a ceiling. Public search providers may throttle or
+    return fewer unique official websites than requested.
+    """
+    cap = max(1, min(int(limit), 1000))
+    queries = generate_search_queries(category, city, country, market_type, keywords)
+    unique: dict[str, dict] = {}
+    errors: list[str] = []
+
+    for index, query in enumerate(queries):
+        remaining = cap - len(unique)
+        if remaining <= 0:
+            break
+        per_query_limit = min(250, max(30, remaining))
+        try:
+            batch = await search_web(query, per_query_limit, country)
+        except Exception as exc:
+            errors.append(f"query {index + 1}: {type(exc).__name__}")
+            batch = []
+
+        for item in batch:
+            domain = normalize_business_domain(item.get("url", ""))
+            if not domain or _is_directory_domain(domain):
+                continue
+            if domain not in unique:
+                unique[domain] = item
+            if len(unique) >= cap:
+                break
+
+        if len(unique) >= cap:
+            break
+        if index < len(queries) - 1:
+            await asyncio.sleep(max(0.0, min(delay_seconds, 5.0)))
+
+    if not unique and errors:
+        raise RuntimeError("All public search queries failed (" + "; ".join(errors) + ")")
+    return list(unique.values())[:cap]
+
