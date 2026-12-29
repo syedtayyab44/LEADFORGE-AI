@@ -27,6 +27,9 @@ async def discover_public_contacts(website: str) -> dict:
             robots = await safe_get(client, robots_url)
         except (httpx.HTTPError, ValueError):
             return result
+        robots_host = (urlparse(str(robots.url)).hostname or "").lower().removeprefix("www.")
+        if robots_host != host:
+            return result
         if robots.status_code == 404:
             parser = RobotFileParser()
             parser.parse([])
