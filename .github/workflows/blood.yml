@@ -20,7 +20,7 @@ jobs:
       - name: Install native build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-16 lld
+          sudo apt-get install -y clang lld
       - name: Install pinned Blood toolchain
         env:
           BLOOD_VERSION: "0.0.26"
@@ -33,7 +33,7 @@ jobs:
           echo "${BLOOD_SHA256}  $RUNNER_TEMP/${archive}" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/${archive}" -C "$RUNNER_TEMP/blood"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
-          echo "BLOOD_CC=clang-16" >> "$GITHUB_ENV"
+          echo "BLOOD_CC=clang" >> "$GITHUB_ENV"
       - name: Check Blood package
         run: blood check blood
       - name: Run Blood tests
