@@ -239,12 +239,22 @@ def stats(db: Session = Depends(get_db)):
 
 @app.post("/api/leads/run")
 async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
+    extra_keywords = " ".join(
+        part for part in (
+            req.keywords,
+            (req.employee_range + " employees") if req.employee_range else "",
+            (req.revenue_range + " revenue") if req.revenue_range else "",
+            req.company_type or "",
+            req.buyer_role or "",
+            req.use_case or "",
+        ) if part
+    )
     queries = generate_search_queries(
         category=req.category,
         city=req.city,
         country=req.country,
         market_type=req.market_type,
-        keywords=req.keywords,
+        keywords=extra_keywords,
     )
     query = " | ".join(queries)
     try:
@@ -253,7 +263,7 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
             city=req.city,
             country=req.country,
             market_type=req.market_type,
-            keywords=req.keywords,
+            keywords=extra_keywords,
             limit=req.limit,
         )
     except Exception as exc:
