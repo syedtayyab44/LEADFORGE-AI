@@ -6,7 +6,7 @@ from email_validator import EmailNotValidError, validate_email
 
 from .net import safe_get
 
-EMAIL_RE = re.compile(r"[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}", re.I)
+EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+[.][A-Z]{2,}", re.I)
 
 
 def extract_email(text: str) -> str | None:
