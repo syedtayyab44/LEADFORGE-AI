@@ -7,14 +7,14 @@ from bs4 import BeautifulSoup
 
 from .net import safe_get
 
-EMAIL_RE = re.compile(r"[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}", re.I)
-PHONE_RE = re.compile(r"(?:\\+\\d{1,3}[\\s.-]?)?(?:\\(?\\d{2,5}\\)?[\\s.-]?)?\\d{3,4}[\\s.-]?\\d{3,5}")
+EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+[.][A-Z]{2,}", re.I)
+PHONE_RE = re.compile(r"(?:[+][0-9]{1,3}[ .-]?)?(?:\\(?[0-9]{2,5}\\)?[ .-]?)?[0-9]{3,4}[ .-]?[0-9]{3,5}")
 ROLE_PREFIXES = ("info@", "sales@", "hello@", "contact@", "support@", "office@", "marketing@", "business@", "admin@")
 
 
 async def discover_public_contacts(website: str) -> dict:
     parsed = urlparse(website)
-    host = parsed.netloc.lower().removeprefix("www.")
+    host = (parsed.hostname or "").lower().removeprefix("www.")
     result = {"email": None, "phone": None, "linkedin_url": None, "evidence": "", "pages_checked": []}
     if not host:
         return result
@@ -46,7 +46,7 @@ async def discover_public_contacts(website: str) -> dict:
                         if any(word in label for word in ("contact", "about", "get in touch")):
                             if href not in urls and len(urls) < 4:
                                 urls.append(href)
-                    elif link.netloc.lower().endswith("linkedin.com"):
+                    elif (link.hostname or "").lower() == "linkedin.com" or (link.hostname or "").lower().endswith(".linkedin.com"):
                         path = link.path.lower()
                         if result["linkedin_url"] is None and (path.startswith("/company/") or path.startswith("/showcase/")):
                             result["linkedin_url"] = href.split("?", 1)[0]
@@ -69,5 +69,5 @@ async def discover_public_contacts(website: str) -> dict:
                 continue
         result["email"] = email_candidates[0] if email_candidates else None
         result["phone"] = phone_candidates[0].strip() if phone_candidates else None
-        result["evidence"] = "\\n".join(evidence)[:5000]
+        result["evidence"] = "\n".join(evidence)[:5000]
     return result
