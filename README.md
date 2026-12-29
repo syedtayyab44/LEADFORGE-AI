@@ -98,6 +98,19 @@ Reliable employee/revenue attributes, named decision-makers, direct dials, mailb
 Run docker compose up --build. Configure only the optional SMTP and database environment variables you need.
 
 
+## Polyglot intelligence layer
+
+The `polyglot/` directory adds language-specific components around one shared,
+evidence-first scoring contract: Rust and C++ native scoring, JavaScript client
+helpers, R analytics, Julia batch ranking, Java and Scala JVM components, and
+Lisp/Prolog explainable rules. Python remains the API and data orchestration
+runtime; Blood remains an isolated scoring implementation with its own CI.
+
+Mojo is an experimental accelerator prototype and is not yet compiler-verified.
+Neuralese and Gibberlink are documented as research/protocol concepts, not
+general-purpose programming languages or production runtimes. See
+[polyglot/README.md](polyglot/README.md) for responsibilities and run commands.
+
 ## Blood scoring core
 
 The deterministic evidence and opportunity scoring rules are also implemented as a focused Blood package in `blood/`. The FastAPI service remains the current web/API runtime; the Blood module has its own pinned-toolchain CI checks and regression tests. See [blood/README.md](blood/README.md). Blood is pre-alpha, so this is an isolated migration step rather than a production runtime replacement.
