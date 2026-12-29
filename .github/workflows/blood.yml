@@ -1,0 +1,42 @@
+name: Blood core CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "blood/**"
+      - ".github/workflows/blood.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "blood/**"
+      - ".github/workflows/blood.yml"
+
+jobs:
+  blood:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-16 lld
+      - name: Install pinned Blood toolchain
+        env:
+          BLOOD_VERSION: "0.0.26"
+          BLOOD_SHA256: "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6"
+        run: |
+          set -euo pipefail
+          archive="blood-${BLOOD_VERSION}-linux-x86_64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/blood"
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/${archive}" -o "$RUNNER_TEMP/${archive}"
+          echo "${BLOOD_SHA256}  $RUNNER_TEMP/${archive}" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/${archive}" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          echo "BLOOD_CC=clang-16" >> "$GITHUB_ENV"
+      - name: Check Blood package
+        run: blood check blood
+      - name: Run Blood tests
+        run: blood test blood
+      - name: Lint Blood package
+        run: blood lint blood
