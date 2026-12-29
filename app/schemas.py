@@ -13,7 +13,7 @@ class LeadRunRequest(BaseModel):
     buyer_role: str | None = Field(default=None, max_length=100)
     use_case: str | None = Field(default=None, max_length=180)
     keywords: str = Field(default="", max_length=240)
-    limit: int = Field(default=20, ge=1, le=100)
+    limit: int = Field(default=20, ge=1, le=1000)
     send_email: bool = False
 
     @property

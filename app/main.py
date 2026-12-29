@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 from datetime import datetime, timezone
@@ -5,6 +6,7 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, StreamingResponse
+from xml.sax.saxutils import escape
 from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session
 
@@ -17,8 +19,8 @@ from .enrich import ai_categorize
 from .models import Lead, SearchRun
 from .locations import cities_for_country
 from .schemas import LeadRunRequest
-from .search import search_web
-from .verify import check_email, check_website_details, email_check_status, extract_email, verification_status
+from .search import generate_search_queries, multi_query_search
+from .verify import check_email, check_website_details, email_check_status, verification_status
 
 app = FastAPI(
     title="LEADFORGE AI",
@@ -237,29 +239,33 @@ def stats(db: Session = Depends(get_db)):
 
 @app.post("/api/leads/run")
 async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
-    market_terms = {
-        "B2B": "B2B business suppliers distributors manufacturers service providers",
-        "B2C": "consumer brands retailers shops stores customer services",
-        "Both": "business suppliers retailers consumer brands companies",
-    }[req.market_type]
-    target_terms = []
-    if req.employee_range:
-        target_terms.append(req.employee_range + " employees")
-    if req.revenue_range:
-        target_terms.append(req.revenue_range + " annual revenue")
-    if req.company_type:
-        target_terms.append(req.company_type + " company")
-    if req.buyer_role:
-        target_terms.append(req.buyer_role + " decision maker contact")
-    if req.use_case:
-        target_terms.append(req.use_case)
-    query_parts = [
-        req.category, market_terms, req.full_location, " ".join(target_terms),
-        req.keywords, "official website contact",
-    ]
-    query = " ".join(part.strip() for part in query_parts if part and part.strip())
+    extra_keywords = " ".join(
+        part for part in (
+            req.keywords,
+            (req.employee_range + " employees") if req.employee_range else "",
+            (req.revenue_range + " revenue") if req.revenue_range else "",
+            req.company_type or "",
+            req.buyer_role or "",
+            req.use_case or "",
+        ) if part
+    )
+    queries = generate_search_queries(
+        category=req.category,
+        city=req.city,
+        country=req.country,
+        market_type=req.market_type,
+        keywords=extra_keywords,
+    )
+    query = " | ".join(queries)
     try:
-        results = await search_web(query, req.limit, req.country)
+        results = await multi_query_search(
+            category=req.category,
+            city=req.city,
+            country=req.country,
+            market_type=req.market_type,
+            keywords=extra_keywords,
+            limit=req.limit,
+        )
     except Exception as exc:
         raise HTTPException(
             502, "Public search temporarily unavailable: " + type(exc).__name__ + ". Retry shortly."
@@ -268,6 +274,12 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
     saved = []
     skipped = 0
     invalid_links_skipped = 0
+    candidates = []
+    directory_hosts = (
+        "google.com", "yelp.com", "facebook.com", "instagram.com", "linkedin.com",
+        "yellowpages.com", "mapquest.com", "tripadvisor.com", "clutch.co",
+        "glassdoor.com", "indeed.com", "crunchbase.com",
+    )
     for item in results[:req.limit]:
         source = item.get("url", "")
         parsed = urlparse(source)
@@ -275,84 +287,88 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
             invalid_links_skipped += 1
             continue
         domain = parsed.hostname.lower().removeprefix("www.")
-        directory_hosts = (
-            "google.com", "yelp.com", "facebook.com", "instagram.com", "linkedin.com",
-            "yellowpages.com", "mapquest.com", "tripadvisor.com", "clutch.co",
-            "glassdoor.com", "indeed.com", "crunchbase.com",
-        )
-        is_directory = any(domain == host or domain.endswith("." + host) for host in directory_hosts)
-        title = (item.get("title") or domain).strip()[:240]
-        snippet = item.get("content", "") or ""
-        business_domain = None if is_directory else domain
-        website = None if is_directory else parsed.scheme + "://" + parsed.netloc
-        duplicate_query = db.query(Lead)
-        duplicate = (
-            duplicate_query.filter(Lead.domain == business_domain).first()
-            if business_domain else duplicate_query.filter(Lead.source_url == source).first()
-        )
+        if any(domain == host or domain.endswith("." + host) for host in directory_hosts):
+            skipped += 1
+            continue
+        duplicate = db.query(Lead).filter(Lead.domain == domain).first()
         if duplicate:
             skipped += 1
             continue
+        candidates.append((item, source, domain, (item.get("title") or domain).strip()[:240],
+                           item.get("content", "") or ""))
 
-        website_ok, website_code = await check_website_details(website) if website else (False, None)
-        contacts = (
-            await discover_public_contacts(website)
-            if website_ok and website
-            else {"email": None, "phone": None, "linkedin_url": None, "evidence": "", "pages_checked": []}
-        )
-        email = contacts["email"] or extract_email(snippet)
-        email_from_official_site = bool(contacts["email"])
-        syntax_ok, mx_ok = check_email(email)
-        status = verification_status(email_from_official_site, website_ok, syntax_ok, mx_ok)
-        email_status = email_check_status(email, syntax_ok, mx_ok)
-        phone_status = "published_on_official_website_unverified" if contacts["phone"] else "not_found"
-        category = await ai_categorize(title, snippet, req.category)
-        evidence = (
-            "Search result snippet:\n" + snippet
-            + "\nOfficial-site contact evidence:\n" + contacts["evidence"]
-        )[:5000]
-        confidence = round(
-            0.35 * bool(website_ok)
-            + 0.30 * bool(email_from_official_site and syntax_ok and mx_ok)
-            + 0.15 * bool(contacts["phone"])
-            + 0.10 * bool(source)
-            + 0.10 * bool(contacts["pages_checked"]),
-            2,
-        )
-        lead = Lead(
-            company=title,
-            domain=business_domain,
-            website=website,
-            email=email,
-            phone=contacts["phone"],
-            category=category,
-            location=(req.full_location or req.country)[:180],
-            country=req.country,
-            city=req.city or None,
-            target_market_type=req.market_type,
-            target_employee_range=req.employee_range,
-            target_revenue_range=req.revenue_range,
-            target_company_type=req.company_type,
-            target_buyer_role=req.buyer_role,
-            target_use_case=req.use_case,
-            location_basis="search_target",
-            source_url=source,
-            evidence=evidence,
-            status=status,
-            website_ok=website_ok,
-            website_status="reachable" if website_ok else "not_reachable",
-            website_status_code=website_code,
-            email_syntax_ok=syntax_ok,
-            mx_ok=mx_ok,
-            email_status=email_status,
-            email_from_official_site=email_from_official_site,
-            phone_status=phone_status,
-            linkedin_url=contacts["linkedin_url"],
-            contact_pages="\n".join(contacts["pages_checked"]),
-            last_verified_at=datetime.now(timezone.utc),
-            confidence=confidence,
-        )
-        lead.score_reasons = evidence_score(lead)[1]
+    semaphore = asyncio.Semaphore(12)
+
+    async def process_candidate(candidate):
+        item, source, domain, title, snippet = candidate
+        website = urlparse(source).scheme + "://" + urlparse(source).netloc
+        async with semaphore:
+            website_ok, website_code = await check_website_details(website)
+            contacts = (
+                await discover_public_contacts(website)
+                if website_ok
+                else {"email": None, "phone": None, "linkedin_url": None, "evidence": "", "pages_checked": []}
+            )
+            # Only the official-site crawler can populate public contact fields.
+            email = contacts["email"]
+            syntax_ok, mx_ok = await asyncio.to_thread(check_email, email)
+            email_from_official_site = bool(email)
+            status = verification_status(email_from_official_site, website_ok, syntax_ok, mx_ok)
+            email_status = email_check_status(email, syntax_ok, mx_ok)
+            phone_status = (
+                "published_on_official_website_unverified" if contacts["phone"] else "not_found"
+            )
+            category = await ai_categorize(title, snippet, req.category)
+            evidence = (
+                "Search result snippet:\n" + snippet
+                + "\nOfficial-site contact evidence:\n" + contacts["evidence"]
+            )[:5000]
+            confidence = round(
+                0.35 * bool(website_ok)
+                + 0.30 * bool(email_from_official_site and syntax_ok and mx_ok)
+                + 0.15 * bool(contacts["phone"])
+                + 0.10 * bool(source)
+                + 0.10 * bool(contacts["pages_checked"]),
+                2,
+            )
+            lead = Lead(
+                company=title,
+                domain=domain,
+                website=website,
+                email=email,
+                phone=contacts["phone"],
+                category=category,
+                location=(req.full_location or req.country)[:180],
+                country=req.country,
+                city=req.city or None,
+                target_market_type=req.market_type,
+                target_employee_range=req.employee_range,
+                target_revenue_range=req.revenue_range,
+                target_company_type=req.company_type,
+                target_buyer_role=req.buyer_role,
+                target_use_case=req.use_case,
+                location_basis="search_target",
+                source_url=source,
+                evidence=evidence,
+                status=status,
+                website_ok=website_ok,
+                website_status="reachable" if website_ok else "not_reachable",
+                website_status_code=website_code,
+                email_syntax_ok=syntax_ok,
+                mx_ok=mx_ok,
+                email_status=email_status,
+                email_from_official_site=email_from_official_site,
+                phone_status=phone_status,
+                linkedin_url=contacts["linkedin_url"],
+                contact_pages="\n".join(contacts["pages_checked"]),
+                last_verified_at=datetime.now(timezone.utc),
+                confidence=confidence,
+            )
+            lead.score_reasons = evidence_score(lead)[1]
+            return lead
+
+    processed = await asyncio.gather(*(process_candidate(candidate) for candidate in candidates))
+    for lead in processed:
         db.add(lead)
         saved.append(lead)
 
@@ -368,6 +384,7 @@ async def run_leads(req: LeadRunRequest, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(500, "Could not save leads. Check database configuration and retry.") from exc
 
+    saved.sort(key=lambda lead: evidence_score(lead)[0], reverse=True)
     rows = [serialize_lead(lead) for lead in saved]
     emailed = False
     email_setup_required = False
@@ -465,6 +482,169 @@ def export_csv(
         iter([out.getvalue()]),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=leadforge-leads.csv"},
+    )
+
+
+
+
+EXPORT_FIELDS = [
+    "company", "domain", "website", "email", "phone", "category",
+    "country", "city", "region", "location", "location_basis", "market_type",
+    "target_employee_range", "target_revenue_range", "target_company_type",
+    "target_buyer_role", "target_use_case", "source_url", "contact_pages",
+    "status", "website_status", "website_status_code", "email_status",
+    "email_from_official_site", "phone_status", "linkedin_url",
+    "confidence", "evidence_score", "score_reasons", "opportunity_score",
+    "last_verified_at", "evidence",
+]
+
+
+def _filtered_export_leads(
+    db: Session,
+    status: str | None = None,
+    category: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
+    market_type: str | None = None,
+    employee_range: str | None = None,
+    revenue_range: str | None = None,
+    q: str | None = None,
+):
+    leads = apply_lead_filters(
+        db, status, category, country, city, market_type,
+        employee_range, revenue_range, q,
+    ).all()
+    leads.sort(key=lambda lead: evidence_score(lead)[0], reverse=True)
+    return leads
+
+
+@app.get("/api/leads/export.xlsx")
+def export_xlsx(
+    status: str | None = None,
+    category: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
+    market_type: str | None = Query(None, pattern="^(B2B|B2C|Both)$"),
+    employee_range: str | None = None,
+    revenue_range: str | None = None,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Export filtered lead records and evidence to an Excel workbook."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    leads = _filtered_export_leads(
+        db, status, category, country, city, market_type,
+        employee_range, revenue_range, q,
+    )
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "LEADFORGE Leads"
+    sheet.append(EXPORT_FIELDS)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="35245F")
+    for lead in leads:
+        row = serialize_lead(lead)
+        sheet.append([csv_safe(row.get(field)) for field in EXPORT_FIELDS])
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    for column in sheet.columns:
+        letter = column[0].column_letter
+        max_length = max((len(str(cell.value or "")) for cell in column[:100]), default=12)
+        sheet.column_dimensions[letter].width = min(max(max_length + 2, 12), 48)
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="leadforge-leads.xlsx"'},
+    )
+
+
+@app.get("/api/leads/export.pdf")
+def export_pdf(
+    status: str | None = None,
+    category: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
+    market_type: str | None = Query(None, pattern="^(B2B|B2C|Both)$"),
+    employee_range: str | None = None,
+    revenue_range: str | None = None,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Export filtered leads with source and evidence snippets to a PDF report."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A3, landscape
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    leads = _filtered_export_leads(
+        db, status, category, country, city, market_type,
+        employee_range, revenue_range, q,
+    )
+    output = io.BytesIO()
+    doc = SimpleDocTemplate(
+        output, pagesize=landscape(A3),
+        rightMargin=18, leftMargin=18, topMargin=20, bottomMargin=20,
+    )
+    styles = getSampleStyleSheet()
+    small = ParagraphStyle(
+        "LeadForgeSmall", parent=styles["BodyText"], fontName="Helvetica",
+        fontSize=6.5, leading=8, spaceAfter=0,
+    )
+    story = [
+        Paragraph("LEADFORGE AI — Evidence-first lead export", styles["Title"]),
+        Paragraph(f"Records: {len(leads)} · Sorted by evidence score (highest first)", styles["Normal"]),
+        Spacer(1, 10),
+    ]
+    data = [[
+        "Company", "Category", "Location", "Website", "Public email",
+        "Public phone", "Evidence", "Source URL", "Evidence snippet",
+    ]]
+    for lead in leads:
+        row = serialize_lead(lead)
+        def cell(value, max_chars=700):
+            text_value = str(value or "")[:max_chars]
+            return Paragraph(escape(text_value).replace("\n", "<br/>"), small)
+        data.append([
+            cell(row.get("company"), 160),
+            cell(row.get("category"), 100),
+            cell(", ".join(str(x) for x in (row.get("city"), row.get("country")) if x), 100),
+            cell(row.get("website"), 180),
+            cell(row.get("email"), 120),
+            cell(row.get("phone"), 80),
+            cell(f"{row.get('evidence_score', 0)}/100", 20),
+            cell(row.get("source_url"), 220),
+            cell(row.get("evidence"), 700),
+        ])
+    table = Table(
+        data,
+        repeatRows=1,
+        colWidths=[95, 85, 90, 125, 105, 80, 48, 155, 250],
+        hAlign="LEFT",
+    )
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#35245F")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 7),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#CBD5E1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3F4F6")]),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(table)
+    doc.build(story)
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="leadforge-leads.pdf"'},
     )
 
 

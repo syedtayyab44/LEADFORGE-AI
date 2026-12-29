@@ -20,29 +20,42 @@ async def discover_public_contacts(website: str) -> dict:
         return result
     headers = {"User-Agent": "LEADFORGE-AI/1.3 (+public business contact discovery)"}
     async with httpx.AsyncClient(timeout=9, follow_redirects=False, headers=headers) as client:
-        allowed = True
+        # Fail closed when robots.txt cannot be retrieved or returns a server error.
+        # A genuine 404 means no robots policy is published for this origin.
+        robots_url = urljoin(website, "/robots.txt")
         try:
-            robots = await safe_get(client, urljoin(website, "/robots.txt"))
-            if robots.status_code < 400:
-                parser = RobotFileParser()
-                parser.set_url(urljoin(website, "/robots.txt"))
-                parser.parse(robots.text.splitlines())
-                allowed = parser.can_fetch(headers["User-Agent"], website)
+            robots = await safe_get(client, robots_url)
         except (httpx.HTTPError, ValueError):
-            pass
-        if not allowed:
+            return result
+        robots_host = (urlparse(str(robots.url)).hostname or "").lower().removeprefix("www.")
+        if robots_host != host:
+            return result
+        if robots.status_code == 404:
+            parser = RobotFileParser()
+            parser.parse([])
+        elif robots.status_code >= 400:
+            return result
+        else:
+            parser = RobotFileParser()
+            parser.set_url(robots_url)
+            parser.parse(robots.text.splitlines())
+
+        if not parser.can_fetch(headers["User-Agent"], website):
             return result
         urls = [website]
         email_candidates, phone_candidates, evidence = [], [], []
         try:
             home = await safe_get(client, website)
+            home_host = (urlparse(str(home.url)).hostname or "").lower().removeprefix("www.")
+            if home_host != host:
+                return result
             if home.status_code < 400:
                 soup = BeautifulSoup(home.text[:1_000_000], "html.parser")
                 for anchor in soup.select("a[href]"):
                     href = urljoin(website, anchor.get("href", ""))
                     link = urlparse(href)
                     label = (anchor.get_text(" ", strip=True) + " " + href).lower()
-                    if link.netloc.lower().removeprefix("www.") == host:
+                    if (link.hostname or "").lower().removeprefix("www.") == host:
                         if any(word in label for word in ("contact", "about", "get in touch")):
                             if href not in urls and len(urls) < 4:
                                 urls.append(href)
@@ -53,8 +66,14 @@ async def discover_public_contacts(website: str) -> dict:
         except (httpx.HTTPError, ValueError):
             pass
         for url in urls:
+            # Apply robots policy independently to every same-domain page.
+            if not parser.can_fetch(headers["User-Agent"], url):
+                continue
             try:
                 response = await safe_get(client, url)
+                response_host = (urlparse(str(response.url)).hostname or "").lower().removeprefix("www.")
+                if response_host != host:
+                    continue
                 if response.status_code >= 400 or "text/html" not in response.headers.get("content-type", ""):
                     continue
                 text = BeautifulSoup(response.text[:1_000_000], "html.parser").get_text(" ", strip=True)
