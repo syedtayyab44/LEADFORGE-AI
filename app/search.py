@@ -30,10 +30,15 @@ def _unique_append(results: list[dict], seen: set[str], title: str, href: str, s
     url = _clean_result_url(href, base_url)
     if not url:
         return
-    host = urlparse(url).netloc.lower().removeprefix("www.")
-    if host in seen:
+    parsed = urlparse(url)
+    host = parsed.netloc.lower().removeprefix("www.")
+    # Preserve distinct business listings on shared directories (e.g. /biz/name).
+    # Ignore query strings so tracking variants do not create duplicate records.
+    path = parsed.path.rstrip("/") or "/"
+    key = host + path
+    if key in seen:
         return
-    seen.add(host)
+    seen.add(key)
     results.append({"title": title.strip(), "url": url, "content": snippet.strip()})
 
 
@@ -76,7 +81,12 @@ def parse_bing_rss_results(xml: str, limit: int = 20) -> list[dict]:
 
 
 async def search_web(query: str, limit: int = 20, country: str = "Pakistan") -> list[dict]:
-    """Best-effort public search with DuckDuckGo and Bing RSS; no API key required."""
+    """Collect multiple public-search pages and merge providers up to the requested cap.
+
+    Public HTML/RSS endpoints can throttle or return fewer results than requested;
+    callers must treat the cap as a maximum, never a guaranteed result count.
+    """
+    cap = max(1, min(int(limit), 100))
     timeout = httpx.Timeout(20.0, connect=8.0)
     headers = {
         "User-Agent": USER_AGENT,
@@ -91,23 +101,53 @@ async def search_web(query: str, limit: int = 20, country: str = "Pakistan") -> 
     }
     locale = locale_by_country.get(country, "wt-wt")
     errors: list[str] = []
+    results: list[dict] = []
+    seen: set[str] = set()
+
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=headers) as client:
-        try:
-            response = await client.get(DDG_HTML_URL, params={"q": query, "kl": locale})
-            response.raise_for_status()
-            results = parse_search_results(response.text, limit)
-            if results:
-                return results
-            errors.append("DuckDuckGo returned no parseable results")
-        except httpx.HTTPError as exc:
-            errors.append(f"DuckDuckGo: {type(exc).__name__}")
-        try:
-            response = await client.get(BING_RSS_URL, params={"format": "rss", "q": query})
-            response.raise_for_status()
-            results = parse_bing_rss_results(response.text, limit)
-            if results:
-                return results
-            errors.append("Bing RSS returned no parseable results")
-        except httpx.HTTPError as exc:
-            errors.append(f"Bing RSS: {type(exc).__name__}")
-    raise RuntimeError("Public search temporarily unavailable (" + "; ".join(errors) + "). Retry shortly.")
+        # DuckDuckGo HTML uses the "s" offset for subsequent result pages.
+        for offset in range(0, cap, 30):
+            try:
+                response = await client.get(
+                    DDG_HTML_URL, params={"q": query, "kl": locale, "s": offset}
+                )
+                response.raise_for_status()
+                page = parse_search_results(response.text, cap)
+                before = len(results)
+                for item in page:
+                    _unique_append(
+                        results, seen, item["title"], item["url"], item["content"],
+                        DDG_HTML_URL, cap
+                    )
+                    if len(results) >= cap:
+                        break
+                if len(results) >= cap:
+                    break
+                if not page or len(results) == before:
+                    break
+            except httpx.HTTPError as exc:
+                errors.append(f"DuckDuckGo page {offset // 30 + 1}: {type(exc).__name__}")
+                break
+
+        # Supplement DDG with Bing even when DDG returns a partial page.
+        if len(results) < cap:
+            try:
+                response = await client.get(
+                    BING_RSS_URL, params={"format": "rss", "q": query}
+                )
+                response.raise_for_status()
+                bing = parse_bing_rss_results(response.text, cap)
+                for item in bing:
+                    _unique_append(
+                        results, seen, item["title"], item["url"], item["content"],
+                        BING_RSS_URL, cap
+                    )
+                    if len(results) >= cap:
+                        break
+            except httpx.HTTPError as exc:
+                errors.append(f"Bing RSS: {type(exc).__name__}")
+
+    if results:
+        return results[:cap]
+    detail = "; ".join(errors) if errors else "providers returned no parseable results"
+    raise RuntimeError("Public search temporarily unavailable (" + detail + "). Retry shortly.")
