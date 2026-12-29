@@ -1,0 +1,69 @@
+name: Polyglot engines CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "polyglot/**"
+      - ".github/workflows/polyglot.yml"
+  push:
+    branches: [main]
+    paths:
+      - "polyglot/**"
+      - ".github/workflows/polyglot.yml"
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust tests
+        uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path polyglot/rust/Cargo.toml
+      - name: C++ compile and run
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -O2 polyglot/cpp/scoring.cpp -o /tmp/leadforge-score
+          test "$(/tmp/leadforge-score 1 1 1 1 1 1 1)" = "100"
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node polyglot/javascript/scoring.test.mjs
+  r-analytics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+      - run: Rscript polyglot/r/lead_analytics.R polyglot/r/fixture.csv
+  julia-optimizer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1"
+      - run: julia polyglot/julia/batch_optimizer.jl 3 12 82 55 91 43
+  jvm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: VirtusLab/scala-cli-setup@v1
+      - run: |
+          javac polyglot/java/LeadScoring.java
+          test "$(java -cp polyglot/java LeadScoring true true true true true true true)" = "100"
+          scala-cli run polyglot/scala/LeadAnalytics.scala -- 12 82 55 91 43
+  logic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install logic runtimes
+        run: sudo apt-get update && sudo apt-get install -y swi-prolog-nox sbcl
+      - run: swipl -q -g run_tests -t halt polyglot/prolog/lead_rules.pl
+      - run: sbcl --script polyglot/lisp/lead-rules.lisp

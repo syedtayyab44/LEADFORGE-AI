@@ -1,0 +1,81 @@
+namespace leadforge.scoring
+
+/// Evidence captured from public sources. These fields describe observations,
+/// not mailbox ownership, phone ownership, consent, or deliverability.
+@derive(Copy, Eq, Show)
+pub struct Evidence {
+    pub official_website_reachable: bool
+    pub official_site_email_found: bool
+    pub email_syntax_valid: bool
+    pub email_domain_has_mx: bool
+    pub phone_published_on_official_site: bool
+    pub public_source_retained: bool
+    pub official_contact_page_checked: bool
+}
+
+/// Scores evidence coverage only. It is not a sales or conversion prediction.
+pub fn evidence_score(e: Evidence) -> u64 {
+    let score: u64 = 0
+    if e.official_website_reachable { score += 35 }
+    if e.official_site_email_found && e.email_syntax_valid && e.email_domain_has_mx {
+        score += 30
+    }
+    if e.phone_published_on_official_site { score += 15 }
+    if e.public_source_retained { score += 10 }
+    if e.official_contact_page_checked { score += 10 }
+    if score > 100 { 100 } else { score }
+}
+
+/// A strict contact-verification label. MX is not proof that a mailbox exists.
+pub fn verified_contact(e: Evidence) -> bool {
+    e.official_website_reachable
+        && e.official_site_email_found
+        && e.email_syntax_valid
+        && e.email_domain_has_mx
+}
+
+/// Describes the checks actually performed; never claims mailbox verification.
+pub fn email_status(has_email: bool, syntax_valid: bool, mx_present: bool) -> str {
+    if !has_email {
+        "no_public_email"
+    } else if !syntax_valid {
+        "invalid_syntax"
+    } else if !mx_present {
+        "mx_missing"
+    } else {
+        "mx_ok_mailbox_not_checked"
+    }
+}
+
+/// Prioritizes public digital/contact gaps. Confidence is an integer percentage.
+pub fn opportunity_score(
+    has_website: bool,
+    website_reachable: bool,
+    has_email: bool,
+    has_phone: bool,
+    confidence_percent: u64
+) -> u64 {
+    let score: u64 = 25
+    if !has_website {
+        score += 35
+    } else if !website_reachable {
+        score += 22
+    }
+    if !has_email { score += 20 }
+    if !has_phone { score += 10 }
+    let confidence = if confidence_percent > 100 { 100 } else { confidence_percent }
+    let gap = 100 - confidence
+    let whole = gap / 10
+    let remainder = gap % 10
+    let penalty = if remainder > 5 {
+        whole + 1
+    } else if remainder < 5 {
+        whole
+    } else if whole % 2 == 0 {
+        whole
+    } else {
+        whole + 1
+    }
+    score += penalty
+    if score > 100 { 100 } else { score }
+}

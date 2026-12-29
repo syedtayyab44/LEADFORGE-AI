@@ -1,0 +1,64 @@
+namespace leadforge.scoring
+
+test "complete evidence reaches one hundred" {
+    let e = Evidence {
+        official_website_reachable: true,
+        official_site_email_found: true,
+        email_syntax_valid: true,
+        email_domain_has_mx: true,
+        phone_published_on_official_site: true,
+        public_source_retained: true,
+        official_contact_page_checked: true
+    }
+    assert evidence_score(e) == 100
+    assert verified_contact(e)
+}
+
+test "email without official website evidence is not verified" {
+    let e = Evidence {
+        official_website_reachable: false,
+        official_site_email_found: true,
+        email_syntax_valid: true,
+        email_domain_has_mx: true,
+        phone_published_on_official_site: false,
+        public_source_retained: true,
+        official_contact_page_checked: false
+    }
+    assert evidence_score(e) == 40
+    assert !verified_contact(e)
+}
+
+test "invalid email evidence does not earn email points" {
+    let e = Evidence {
+        official_website_reachable: true,
+        official_site_email_found: true,
+        email_syntax_valid: false,
+        email_domain_has_mx: true,
+        phone_published_on_official_site: false,
+        public_source_retained: true,
+        official_contact_page_checked: false
+    }
+    assert evidence_score(e) == 45
+    assert !verified_contact(e)
+}
+
+test "email status is explicit about mailbox limitation" {
+    assert email_status(false, false, false) == "no_public_email"
+    assert email_status(true, false, false) == "invalid_syntax"
+    assert email_status(true, true, false) == "mx_missing"
+    assert email_status(true, true, true) == "mx_ok_mailbox_not_checked"
+}
+
+test "opportunity score prioritizes missing digital presence" {
+    assert opportunity_score(false, false, false, false, 0) == 100
+    assert opportunity_score(true, false, true, true, 100) == 47
+}
+
+test "confidence input is clamped" {
+    assert opportunity_score(true, true, true, true, 150) == 25
+}
+
+test "confidence penalty matches ties-to-even rounding" {
+    assert opportunity_score(true, true, true, true, 95) == 25
+    assert opportunity_score(true, true, true, true, 85) == 27
+}
