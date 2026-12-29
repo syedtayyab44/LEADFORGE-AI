@@ -43,6 +43,9 @@ async def discover_public_contacts(website: str) -> dict:
         email_candidates, phone_candidates, evidence = [], [], []
         try:
             home = await safe_get(client, website)
+            home_host = (urlparse(str(home.url)).hostname or "").lower().removeprefix("www.")
+            if home_host != host:
+                return result
             if home.status_code < 400:
                 soup = BeautifulSoup(home.text[:1_000_000], "html.parser")
                 for anchor in soup.select("a[href]"):
@@ -65,6 +68,9 @@ async def discover_public_contacts(website: str) -> dict:
                 continue
             try:
                 response = await safe_get(client, url)
+                response_host = (urlparse(str(response.url)).hostname or "").lower().removeprefix("www.")
+                if response_host != host:
+                    continue
                 if response.status_code >= 400 or "text/html" not in response.headers.get("content-type", ""):
                     continue
                 text = BeautifulSoup(response.text[:1_000_000], "html.parser").get_text(" ", strip=True)
