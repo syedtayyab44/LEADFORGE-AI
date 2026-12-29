@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 from .net import safe_get
 
 EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+[.][A-Z]{2,}", re.I)
-PHONE_RE = re.compile(r"(?:[+][0-9]{1,3}[ .-]?)?(?:\\(?[0-9]{2,5}\\)?[ .-]?)?[0-9]{3,4}[ .-]?[0-9]{3,5}")
+PHONE_RE = re.compile(r"(?:[+][0-9]{1,3}[ .-]?)?(?:[(]?[0-9]{2,5}[)]?[ .-]?)?[0-9]{3,4}[ .-]?[0-9]{3,5}")
 ROLE_PREFIXES = ("info@", "sales@", "hello@", "contact@", "support@", "office@", "marketing@", "business@", "admin@")
 
 
