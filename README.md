@@ -61,6 +61,8 @@ No search or AI API key setup is required.
 
 No contact details are guessed. Directory-only prospects remain unverified. Search-result snippets are retained as evidence, not treated as official-site contact proof.
 
+Outbound website checks reject localhost, private, and non-HTTP destinations. Every HTTP redirect is revalidated before the crawler follows it, reducing server-side request forgery (SSRF) exposure.
+
 ## API
 
 - GET /api/health — service health, version and configured storage type.
